@@ -4,6 +4,8 @@ All notable changes to Claude's Computer. The format follows [Keep a Changelog](
 
 ## [Unreleased]
 
+## [1.4] - 2026-11-28
+
 ### Added
 - TV app: a new banner on the Google TV home screen with the name in it, and a new app icon that fits every
   launcher's shape (round, squircle, themed). Both stay sharp on 4K TVs.

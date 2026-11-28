@@ -73,6 +73,7 @@ if [ -z "$KEYSTORE" ]; then
   KS_PASS=$(cat "$B/keystore.pass")
 fi
 
+# VERSION=1.4 (the release workflow sets it): the name the TV shows; without it, the manifest's versionName.
 # Build number: minutes since 2026-01-01 (UTC) of the commit being built, or of now when files have changed since.
 # Every build that differs gets a higher number, on any machine; the name (versionName in the manifest) changes
 # only with a release. The TV reports both.
@@ -102,7 +103,7 @@ case "$ABIS" in *386*|*amd64*) ;; *) mkdir -p $HO/lib && cp -r $H/jniLibs/*/ $HO
 $BT/zipalign -f -p 4 $HO/unsigned.apk $HO/aligned.apk
 $BT/apksigner sign --ks "$KEYSTORE" --ks-pass pass:"$KS_PASS" --out out/assets/helper.apk $HO/aligned.apk || { echo "helper build failed"; exit 1; }
 rm -f out/assets/helper.apk.idsig
-$BT/aapt2 link -I $JAR --manifest $MAN -A out/assets -o out/base.apk out/res.zip --java out/gen --min-sdk-version 21 --target-sdk-version 34 --version-code $BUILD --replace-version
+$BT/aapt2 link -I $JAR --manifest $MAN -A out/assets -o out/base.apk out/res.zip --java out/gen --min-sdk-version 21 --target-sdk-version 34 --version-code $BUILD ${VERSION:+--version-name "$VERSION"} --replace-version
 javac -nowarn -source 8 -target 8 -bootclasspath $JAR -cp $LIB -d out/classes $(find src out/gen -name '*.java') 2>&1 | grep -v "^warning" || true
 [ -f out/classes/dev/ccrd/tv/MainActivity.class ] || { echo "Java compile failed; no app built."; exit 1; }
 $BT/d8 --lib $JAR --min-api 21 --output out/dex $(find out/classes -name '*.class') $LIB
