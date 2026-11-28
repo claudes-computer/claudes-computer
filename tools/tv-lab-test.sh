@@ -88,9 +88,9 @@ fi
 say "screensaver started ($how): $(dreaming)"; shot 1c-screensaver
 sleep 60
 say "still: $(dreaming)"
-# Android's own verdict on the app (Android 10+): FGS/TOP/... is safe, CACHED_* is what Android 12+ freezes.
-UID=$(sh dumpsys package $PKG | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2)
-pstate(){ sh cmd activity get-uid-state "$UID" 2>/dev/null | head -1; }
+# The kernel's priority for the app's process: about 200 = kept like visible work (a foreground service), 900 and
+# up = cached, which Android 12+ freezes. Works on every Android version.
+pstate(){ p=$(sh pidof $PKG | awk '{print $1}'); a=$(sh cat /proc/$p/oom_score_adj); echo "priority $a ($([ "${a:-999}" -lt 900 ] && echo kept || echo 'CACHED: frozen on Android 12+'))"; }
 if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
 # The app must keep a foreground service while it is away from the screen: without one Android 12+ files it as a
 # cached app and freezes it, and a frozen app drops off the private network (Claude can't reach the TV).
