@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: docker build -t "$IMAGE:test" . 2>&1 | tail -40
+        run: set -o pipefail; docker build -t "$IMAGE:test" . 2>&1 | tail -40   # pipefail: a failed build fails here, not one step later
       - name: Start it and check the desktop
         run: |
           docker run -d --name ccrd --shm-size=2g -e CCRD_NAME=lab "$IMAGE:test"
