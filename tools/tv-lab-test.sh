@@ -64,6 +64,22 @@ say "blank: brightness before=$before during=$during after-button=$after, $awake
 if [ -n "$during" ] && [ "$during" -le 3 ] && [ "$awake" = mWakefulness=Awake ] && [ "${after:-0}" -gt "$during" ]; then say "blank: ok"
 else say "blank: FAILED"; FAIL=1; fi
 
+# 1c. Screensaver over the app's own screens (sign-in / home card let it run; only the desktop holds the screen on).
+# Does Android stop or freeze the app under the screensaver, and does a button bring it back? Reported, not failed:
+# the screensaver differs per TV, and a frozen app is the known trade-off (PLAY-READINESS item 16).
+say "--- screensaver over the home screen"
+sh settings put secure screensaver_enabled 1 >/dev/null; sh settings put secure screensaver_activate_on_sleep 0 >/dev/null
+sh cmd dreams start-dreaming >/dev/null 2>&1 || sh am start -n com.android.systemui/.Somnambulator >/dev/null 2>&1
+sleep 5
+dreaming(){ sh dumpsys dreams | grep -m1 -o -E 'mCurrentDream(Token)?=[^ ]+|isDreaming=[a-z]+|mIsDreaming=[a-z]+' ; }
+say "screensaver started: $(dreaming)"; shot 1c-screensaver
+sleep 60
+pstate(){ sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep -m2 -o -E 'curProcState=[0-9A-Z_]*|isFrozen=[a-z]*|mFrozen=[a-z]*' | tr '\n' ' '; }
+if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
+sh input keyevent DPAD_CENTER; sleep 4; shot 1c-after
+say "after a button: $(alive && echo running || echo 'not running'), in front: $(sh dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[a-z.]*/[A-Za-z.]*' | head -1)"
+sh am start -n $PKG/dev.ccrd.tv.MainActivity >/dev/null; sleep 3
+
 # 2. The settings the helper setup applies (cloud/tv-helper-setup.sh tune): do the commands work on this Android?
 say "--- tune commands"
 say "pairing expiry: $(sh settings put global adb_allowed_connection_time 0; sh settings get global adb_allowed_connection_time)"
