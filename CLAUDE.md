@@ -65,6 +65,9 @@ opens a Chrome window there without taking over the person's screen. Start Chrom
 `cloud/ccrd up` runs the desktop the way they allow, `cloud/ccrd report` gives 8 lines to paste. Not for this
 machine's own desktop: "desktop on" above is that.
 
+**Version numbers go up slowly:** the next release after 1.3-alpha is 1.3.1-alpha, then 1.3.2-alpha, and so on. Never
+raise the second or first number (1.4, 2.0) unless Drew says so.
+
 **Signing keys:** releases are made only by GitHub (Actions → TV app release), which signs with the repository
 secret and refuses any key whose certificate isn't `tv-app/RELEASE_CERT.sha256`. A session never signs a release, never
 holds the release key, and never sends TVs that have the published app a build signed with another key (`build.sh`
