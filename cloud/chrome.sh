@@ -8,8 +8,10 @@ for v in CURL_CA_BUNDLE SSL_CERT_FILE NIX_SSL_CERT_FILE; do [ -n "${!v}" ] && [ 
 # Started from outside the desktop (by Claude, a script), Chrome would miss the session's sound and accessibility
 # bus: take them from the running desktop session.
 export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
-if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && s=$(pgrep -u "$(id -u)" -x xfce4-session | head -1); then
-  export $(tr '\0' '\n' < /proc/$s/environ | grep ^DBUS_SESSION_BUS_ADDRESS=)
+# (A bare "export" with nothing after it prints the whole environment, proxy settings included, into the log.)
+s=$(pgrep -u "$(id -u)" -x xfce4-session | head -1)
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && [ -n "$s" ]; then
+  b=$(tr '\0' '\n' < /proc/$s/environ 2>/dev/null | grep ^DBUS_SESSION_BUS_ADDRESS=) && export "$b"
 fi
 PROFILE=$HOME/.claude-desktop-chrome
 
