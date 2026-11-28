@@ -36,6 +36,6 @@ public class DesktopClient extends WebViewClient {
     }
     @Override
     public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-        if (r.isForMainFrame()) act.lost();
+        if (r.isForMainFrame()) act.lost("CCRD-D3");
     }
 }

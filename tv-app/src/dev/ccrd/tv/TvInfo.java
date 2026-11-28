@@ -38,6 +38,7 @@ class TvInfo implements ccrdnet.TVInfo {
             android.os.PowerManager pm = (android.os.PowerManager) ctx.getSystemService(Context.POWER_SERVICE);
             j.put("screen_on", pm != null && pm.isInteractive());
             j.put("showing", act.showing());
+            j.put("ref", act.ref());              // the small "ref CCRD-.." code on the screen now, if any
             j.put("blanked", act.blanked());
             j.put("computer", act.host());
             j.put("microphone_on", act.micOn());

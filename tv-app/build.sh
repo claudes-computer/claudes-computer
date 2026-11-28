@@ -39,8 +39,13 @@ if [ ! -f "$B/tailscale/.patched-$TSV" ]; then
 fi
 
 # The Go library -> libs/
-# ABIS: which processors to build for. TVs are ARM; the test lab's emulator is x86 (ABIS=android/arm,android/386).
-(cd "$HERE/ccrdnet" && gomobile bind -target=${ABIS:-android/arm} -androidapi 21 -ldflags="-s -w" -o "$B/ccrdnet.aar" .)
+# ABIS: which processors to build for. TVs are ARM, 32- and 64-bit (the default builds both, as Google Play requires;
+# a 64-bit TV then runs the 64-bit library). The test lab's emulator is x86 (ABIS=android/arm,android/386).
+# Libraries are laid out for 16 KB memory pages (Play's rule for 64-bit from Aug 2026; harmless on 4 KB devices),
+# which the NDK r27 linker doesn't do by itself.
+ABIS=${ABIS:-android/arm,android/arm64}
+export CGO_LDFLAGS="${CGO_LDFLAGS:--Wl,-z,max-page-size=16384}"
+(cd "$HERE/ccrdnet" && gomobile bind -target=$ABIS -androidapi 21 -ldflags="-s -w" -o "$B/ccrdnet.aar" .)
 rm -rf "$B/aar" && mkdir "$B/aar" && (cd "$B/aar" && unzip -q "$B/ccrdnet.aar")
 rm -rf "$HERE/libs" && mkdir -p "$HERE/libs/jni" && cp "$B/aar/classes.jar" "$HERE/libs/ccrdnet-classes.jar" && cp -r "$B/aar/jni/"* "$HERE/libs/jni/"
 
@@ -73,7 +78,6 @@ fi
 # only with a release. The TV reports both.
 T=$(cd "$HERE" && { git diff --quiet HEAD -- . ../helper 2>/dev/null && git log -1 --format=%ct 2>/dev/null; } || date +%s)
 BUILD=$(( (T - 1767225600) / 60 ))
-# VERSION=1.1-alpha (the release workflow): the name the TV shows; otherwise the manifest's.
 # The app
 BT=$B/build-tools; JAR=$B/sdk/platforms/android-34/android.jar; LIB=$HERE/libs/ccrdnet-classes.jar
 cd "$HERE"; rm -rf out && mkdir -p out/gen out/classes out/dex out/apk
@@ -84,21 +88,26 @@ if [ -n "$APP_ID" ]; then sed "s/package=\"dev.ccrd.tv\"/package=\"$APP_ID\"/" A
 # The repair helper (../helper): its own small app, signed with this same key (it only obeys a caller with its own
 # signature) and carried inside this one as assets/helper.apk, which the app installs when asked.
 H=$HERE/../helper; HO=$HERE/out/helper; mkdir -p $HO/classes $HO/dex out/assets && cp -r assets/. out/assets/
+# The helper stays at target 28 on purpose: it opens the app from the background, runs an untyped foreground
+# service started at boot, and reads the app's package info, all of which a newer target restricts. It is sideloaded
+# only (never part of a Play build), and Android 14-15 install target 28 fine (they refuse below 23 / 24).
 $BT/aapt2 link -I $JAR --manifest $H/AndroidManifest.xml -o $HO/base.apk --min-sdk-version 23 --target-sdk-version 28 --version-code $BUILD --replace-version
 javac -nowarn -source 8 -target 8 -bootclasspath $JAR -d $HO/classes $(find $H/src -name '*.java') 2>&1 | grep -v "^warning" || true
 $BT/d8 --lib $JAR --min-api 23 --output $HO/dex $(find $HO/classes -name '*.class')
 cp $HO/base.apk $HO/unsigned.apk && zip -q -j $HO/unsigned.apk $HO/dex/classes.dex
 # The helper carries adb for Android (helper/jniLibs, see helper/jniLibs/LADB-LICENSE.txt) as lib/<abi>/libadb.so.
+# Every ABI helper/jniLibs has (today armeabi-v7a only, which 64-bit ARM TVs also run; the helper stays outside Play).
 # (Left out of an emulator build: adb here is ARM only, and x86 emulators refuse an app with only ARM code.)
-case "$ABIS" in *386*|*amd64*) ;; *) mkdir -p $HO/lib && cp -r $H/jniLibs/armeabi-v7a $HO/lib/ && (cd $HO && zip -q -r unsigned.apk lib);; esac
+case "$ABIS" in *386*|*amd64*) ;; *) mkdir -p $HO/lib && cp -r $H/jniLibs/*/ $HO/lib/ && (cd $HO && zip -q -r unsigned.apk lib);; esac
 $BT/zipalign -f -p 4 $HO/unsigned.apk $HO/aligned.apk
 $BT/apksigner sign --ks "$KEYSTORE" --ks-pass pass:"$KS_PASS" --out out/assets/helper.apk $HO/aligned.apk || { echo "helper build failed"; exit 1; }
 rm -f out/assets/helper.apk.idsig
-$BT/aapt2 link -I $JAR --manifest $MAN -A out/assets -o out/base.apk out/res.zip --java out/gen --min-sdk-version 21 --target-sdk-version 28 --version-code $BUILD ${VERSION:+--version-name "$VERSION"} --replace-version
+$BT/aapt2 link -I $JAR --manifest $MAN -A out/assets -o out/base.apk out/res.zip --java out/gen --min-sdk-version 21 --target-sdk-version 34 --version-code $BUILD --replace-version
 javac -nowarn -source 8 -target 8 -bootclasspath $JAR -cp $LIB -d out/classes $(find src out/gen -name '*.java') 2>&1 | grep -v "^warning" || true
 [ -f out/classes/dev/ccrd/tv/MainActivity.class ] || { echo "Java compile failed; no app built."; exit 1; }
 $BT/d8 --lib $JAR --min-api 21 --output out/dex $(find out/classes -name '*.class') $LIB
 cd out && cp base.apk unsigned.apk && zip -q -j unsigned.apk dex/classes.dex
+# Every ABI gomobile built (armeabi-v7a and arm64-v8a by default) as lib/<abi>/libgojni.so.
 mkdir -p apk/lib && cp -r ../libs/jni/* apk/lib/ && (cd apk && zip -q -r ../unsigned.apk lib)
 $BT/zipalign -f -p 4 unsigned.apk aligned.apk
 $BT/apksigner sign --ks "$KEYSTORE" --ks-pass pass:"$KS_PASS" --out claudes-computer${APP_ID:+-$APP_ID}.apk aligned.apk

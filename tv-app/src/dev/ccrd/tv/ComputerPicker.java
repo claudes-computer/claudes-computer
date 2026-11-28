@@ -126,17 +126,12 @@ class ComputerPicker {
         t.setOrientation(android.widget.LinearLayout.VERTICAL);
         t.setGravity(android.view.Gravity.BOTTOM);
         t.setPadding(Ui.dp(act, 16), Ui.dp(act, 12), Ui.dp(act, 16), Ui.dp(act, 14));
-        t.setFocusable(true); t.setClickable(true);
-        final android.graphics.drawable.Drawable idle = Ui.round(act, col[0], 16, current ? col[2] : Ui.EDGE);
-        final android.graphics.drawable.Drawable lit = Ui.round(act, col[0], 16, 0xFFFFFFFF);
-        t.setBackground(idle);
+        t.setClickable(true);
         if (!on) t.setAlpha(0.6f);
-        t.setOnFocusChangeListener(new View.OnFocusChangeListener() { public void onFocusChange(View v, boolean f) {
-            v.setBackground(f ? lit : idle);
-            v.animate().scaleX(f ? 1.05f : 1f).scaleY(f ? 1.05f : 1f).setDuration(120).start();
-        } });
+        // Focus the Google TV way (Ui.focusEffect): 5% larger, lifted, with a white ring and glow.
+        Ui.focusEffect(t, Ui.round(act, col[0], 16, current ? col[2] : Ui.EDGE), Ui.glow(act, col[0], 16));
 
-        android.widget.TextView top = Ui.text(act, current ? "\u2713 On screen" : "", 13, col[2], Ui.MEDIUM);
+        android.widget.TextView top = Ui.text(act, current ? "\u2713 On screen" : "", 14, col[2], Ui.MEDIUM);
         t.addView(top, new android.widget.LinearLayout.LayoutParams(android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         android.widget.TextView n = Ui.text(act, label(h), 24, col[1], Ui.MEDIUM);

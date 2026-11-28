@@ -12,7 +12,6 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import ccrdnet.Ccrdnet;
-import org.json.JSONObject;
 
 public class MainActivity extends Activity implements Runnable {
     // The cloud desktop's name on your tailnet (set by cloud/tailscale-up.sh) and its stream port.
@@ -28,12 +27,10 @@ public class MainActivity extends Activity implements Runnable {
     private String shown = "";
     private android.widget.FrameLayout root;
     private Wake wake;               // waking the computer from this TV with a PIN (Wake.java)
-    private long wakeAskedAt = 0;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         // Off unless asked for ("am start ... --ez debug true"): with debugging on, anything on the home network that
         // can reach this TV's adb could look inside the pages this app shows.
         WebView.setWebContentsDebuggingEnabled(devExtra("debug"));
@@ -73,6 +70,7 @@ public class MainActivity extends Activity implements Runnable {
         root.addView(web);
         picker = new ComputerPicker(this, root, handler);
         sound = new BackgroundSound(this, handler, speakersLost);
+        // A system broadcast: Android 14's exported/not-exported flag isn't needed for it.
         registerReceiver(screenOff, new android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_OFF));
         // Small pills in the top-right corner: Claude's notice, and the microphone while it's on.
         android.widget.LinearLayout pills = new android.widget.LinearLayout(this);
@@ -91,8 +89,11 @@ public class MainActivity extends Activity implements Runnable {
         android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
             android.view.Gravity.TOP | android.view.Gravity.END);
-        lp.setMargins(0, Ui.dp(this, 24), Ui.dp(this, 32), 0);
+        lp.setMargins(0, Ui.dp(this, Ui.SAFE_Y), Ui.dp(this, Ui.SAFE_X), 0);   // inside the TV's safe area
         root.addView(pills, lp);
+        curtain = new Curtain(this, root);
+        menu = new StreamMenu(this, root);
+        claudePanel = new ClaudePanel(this, root);
         setContentView(root);
         host = MANY_COMPUTERS ? getSharedPreferences("desktop", 0).getString("host", "ccrd") : "ccrd";
         Ccrdnet.setDesktop(host);
@@ -133,7 +134,10 @@ public class MainActivity extends Activity implements Runnable {
     private static boolean extrasStarted = false;
     private long pausedAt = 0;
 
-    @Override protected void onPause() { super.onPause(); pausedAt = System.currentTimeMillis(); resumed = false; }
+    @Override protected void onPause() {
+        super.onPause(); pausedAt = System.currentTimeMillis(); resumed = false;
+        handler.removeCallbacks(claudePoll);
+    }
     private boolean resumed = false;
     @Override protected void onNewIntent(android.content.Intent i) { super.onNewIntent(i); setIntent(i); }
     boolean inFront() { return resumed; }
@@ -153,6 +157,7 @@ public class MainActivity extends Activity implements Runnable {
         android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
         if (am != null && !am.isStreamMute(android.media.AudioManager.STREAM_MUSIC)) {
             am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_MUTE, 0); mutedFrom = 1; }
+        holdScreen();
         android.util.Log.i("ClaudeDesktop", "blank on");
     }
     void unblank() {
@@ -167,9 +172,22 @@ public class MainActivity extends Activity implements Runnable {
         android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
         if (am != null && mutedFrom == 1) am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_UNMUTE, 0);
         mutedFrom = -1;
+        holdScreen();
         android.util.Log.i("ClaudeDesktop", "blank off");
     }
     boolean blanked() { return blank != null; }
+
+    // ---- the screen stays on only while something is happening on it: the desktop on screen, a wake on its way,
+    // or the black "off" above (which exists to keep the TV awake). On the home card and the status and error
+    // screens the TV's own screensaver (Ambient Mode) and sleep timer work as usual. ----
+    private boolean screenHeld = false;
+    private void holdScreen() {
+        boolean want = opened || blank != null || (wake != null && wake.waking());
+        if (want == screenHeld) return;
+        screenHeld = want;
+        if (want) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
 
     // ---- sound in the background, like a music app: leave the app and the desktop keeps playing, until another
     // app takes the speakers (Android's audio focus). Then the desktop steps aside and disconnects, so the
@@ -207,6 +225,7 @@ public class MainActivity extends Activity implements Runnable {
     @Override protected void onStop() {
         super.onStop();
         handler.removeCallbacks(heartbeat); HelperLink.beat(this, false);
+        if (opened) noteUsed();
         if (opened && !steppedAside) {
             away = true;
             if (!screenIsOn()) hangUp("the TV turned off");
@@ -242,8 +261,13 @@ public class MainActivity extends Activity implements Runnable {
             if ("off".equals(getIntent().getStringExtra("blank"))) unblank(); else blankOn();
             getIntent().removeExtra("blank");
         }
-        if (opened && pausedAt > 0 && System.currentTimeMillis() - pausedAt > 10000) web.reload();
+        if (opened && pausedAt > 0 && System.currentTimeMillis() - pausedAt > 10000) {
+            web.reload();
+            curtain.show(Screen.COLD, 2, "Bringing your computer's screen back.", "Almost there.");
+            watchFirstFrame();
+        }
         if (!opened) { shown = ""; handler.post(this); }
+        handler.removeCallbacks(claudePoll); handler.post(claudePoll);
     }
 
     /** Polls until the desktop can be opened, telling the viewer what it is waiting for: the TV's internet,
@@ -254,7 +278,6 @@ public class MainActivity extends Activity implements Runnable {
         handler.removeCallbacks(this);
         if (opened || probing) return;
         if (wake.busy()) { handler.postDelayed(this, 1000); return; }      // a setup or PIN screen is up
-        if (wake.waking() && System.currentTimeMillis() - wakeAskedAt > 240000) { wake.reset(); shown = ""; }  // gave it 4 minutes
         if (!NetInfo.online(this)) { status("offline", "", ""); handler.postDelayed(this, 2000); return; }
         String state = Ccrdnet.state();
         if (!"Running".equals(state)) {
@@ -266,15 +289,22 @@ public class MainActivity extends Activity implements Runnable {
         // The TV's own service (report, updates, helper, "off" that keeps it awake) starts as soon as the TV is on
         // the private network, not only after a desktop opens: with every desktop asleep, Claude still reaches the TV.
         startExtras();
-        if (!asleep) status("checking", "", "");
+        if (!asleep && !stayHome) status("checking", "", "");
         probing = true;
         new Thread(new Runnable() { public void run() {
             // "--ez fakeasleep true" (testing): behave as if the computer were asleep without stopping it for everyone.
             final String url = devExtra("fakeasleep") ? null : findDesktop();
             handler.post(new Runnable() { public void run() {
                 probing = false;
+                if (url != null && stayHome) {           // on the home card by choice: say it's on, don't open it
+                    asleep = false; homeUrl = url; reconnecting = false;
+                    if (MANY_COMPUTERS) picker.recount();
+                    status("home", "", "");
+                    handler.postDelayed(MainActivity.this, RETRY_MS);
+                    return;
+                }
                 if (url != null) { asleep = false; open(url); return; }
-                asleep = true;
+                asleep = true; reconnecting = false;
                 if (MANY_COMPUTERS) picker.recount();
                 status("asleep", "", "");
                 handler.postDelayed(MainActivity.this, RETRY_MS);
@@ -304,34 +334,347 @@ public class MainActivity extends Activity implements Runnable {
         } finally { if (c != null) c.disconnect(); }
     }
 
+    // ---- the status screens (Screen.java, drawn by assets/status.html) ----
+    // Every wait names its stage and says how long it usually takes; a wait that runs long offers "Keep waiting /
+    // Ask Claude to look"; every error is one sentence, one button and a small reference code. The codes:
+    //   CCRD-N1 no internet · CCRD-T1 couldn't join the private network · CCRD-T2 waiting for approval in Tailscale
+    //   CCRD-T3 joining the private network is taking long · CCRD-W1..W5 waking from the TV (Wake.java)
+    //   CCRD-D1 the desktop stopped answering · CCRD-D2 its picture never started · CCRD-D3 its page didn't load
+    private Screen screen;                  // the one on the status page now (its buttons take up/down/OK)
+    private String waitKind = "", loggedErr = "";
+    private long waitSince = 0;
+    private int slow = 0;                   // the current wait: 0 as usual, 1 "taking longer than usual", 2 "ask Claude"
+    private boolean reconnecting = false;   // the desktop just dropped; looking for it again
+    private String lostRef = "";
+    private static final long SLOW_MS = 45000;
+
     private void status(String kind, String url, String detail) {
-        String key = kind + "|" + url + "|" + detail;
+        // The node's own error text is for Claude (the log, the TV report), never the screen.
+        if (!detail.isEmpty() && !detail.equals(loggedErr)) { loggedErr = detail; android.util.Log.w("ClaudeDesktop", "node: " + detail); }
         if (wake.busy()) return;
-        // While waking, keep the "Waking your computer" screen unless something else went wrong.
-        if (wake.waking()) { if (kind.equals("asleep") || kind.equals("checking")) return; wake.reset(); }
+        // While waking, keep the waking screens unless something else went wrong.
+        if (wake.waking()) { if (kind.equals("asleep") || kind.equals("checking")) { wake.tick(); return; } wake.reset(); }
+        long now = System.currentTimeMillis();
+        String wk = waitGroup(kind, url);
+        if (!wk.equals(waitKind)) { waitKind = wk; waitSince = now; slow = 0; }
+        if (slow == 0 && !wk.isEmpty() && now - waitSince > SLOW_MS) slow = 1;
+        String key = keyFor(kind, url);
         if (key.equals(shown)) return;
         shown = key;
-        if (kind.equals("asleep")) refreshHint();
-        web.evaluateJavascript("setStatus(" + JSONObject.quote(kind) + "," + JSONObject.quote(url) + ","
-            + JSONObject.quote(detail) + "," + RETRY_MS + ")", null);
+        show(screenFor(kind, url));
+    }
+
+    /** What the screen would show: the same key, the same screen (status() redraws only when it changes). */
+    private String keyFor(String kind, String url) {
+        boolean home = kind.equals("asleep") || kind.equals("home");
+        return kind + "|" + url + "|" + slow + "|" + (reconnecting ? lostRef : "") + "|"
+            + (home ? homeState() + "|" + homeHint() + "|" + lastUsedText() + "|" + picker.count() : "");
+    }
+
+    /** Which waits can run long: joining the private network. ("" for screens that aren't a wait.) */
+    private static String waitGroup(String kind, String url) {
+        if (kind.equals("offline") || kind.equals("asleep") || kind.equals("home") || kind.equals("checking") || kind.equals("Error")
+            || kind.equals("NeedsMachineAuth") || (kind.equals("NeedsLogin") && !url.isEmpty())) return "";
+        return "connecting";
+    }
+
+    private Screen screenFor(String kind, String url) {
+        if (kind.equals("offline"))
+            return Screen.error("No internet connection", "This TV isn't connected to the internet.", "CCRD-N1",
+                "Open network settings", new Runnable() { public void run() { openNetworkSettings(); } })
+                .icon("offline").small("This screen continues by itself once it's back.");
+        if (kind.equals("NeedsLogin") && !url.isEmpty()) {
+            Screen s = new Screen("Connect this TV", "Scan the code with your phone and sign in to Tailscale, the private "
+                + "network between this TV and your computer. You only do this once.");
+            s.qr = url; s.url = "Or open " + url;
+            return s;
+        }
+        if (kind.equals("NeedsMachineAuth"))
+            return new Screen("Waiting for approval", "Approve this TV in your Tailscale admin console.")
+                .icon("lock").ref("CCRD-T2").small("It continues by itself once it's approved.").button("Check again", recheck);
+        if (kind.equals("Error"))
+            return Screen.error("Couldn't connect securely", "This TV couldn't join your private network, and it keeps trying.",
+                "CCRD-T1", "Try again", recheck);
+        if (kind.equals("checking")) {
+            if (reconnecting)
+                return new Screen("Reconnecting…", "The connection dropped. If your computer is still on, your apps are where you left them.")
+                    .icon("busy").ref(lostRef);
+            return Screen.stage(Screen.COLD, 1, "Connected to your private network.", "Usually a few seconds.");
+        }
+        if (kind.equals("asleep") || kind.equals("home")) return homeScreen();
+        // Joining the private network (the node is starting, or getting a sign-in code).
+        if (slow == 1)
+            return new Screen("This is taking longer than usual", "This TV is still joining your private network. It keeps trying by itself.")
+                .icon("busy").ref("CCRD-T3")
+                .button("Keep waiting", keepWaiting)
+                .button("Ask Claude to look", new Runnable() { public void run() { slow = 2; shown = ""; handler.post(MainActivity.this); } });
+        if (slow == 2)
+            return new Screen("Ask Claude to look", "In the Claude app, tell your Claude's Computer session what this TV shows.")
+                .icon("claude").ref("CCRD-T3")
+                .hint("For example: “the TV says ref CCRD-T3”. Claude can check your private network from there.")
+                .button("Keep waiting", keepWaiting);
+        return Screen.stage(Screen.COLD, 0, kind.equals("NeedsLogin") ? "Getting a sign-in code from Tailscale." : "Joining your private network.",
+            "Usually a few seconds.");
+    }
+
+    private final Runnable recheck = new Runnable() { public void run() { shown = ""; handler.post(MainActivity.this); } };
+    private final Runnable keepWaiting = new Runnable() { public void run() {
+        slow = 0; waitSince = System.currentTimeMillis(); shown = ""; handler.post(MainActivity.this); } };
+
+    private void openNetworkSettings() {
+        try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)); }
+        catch (Exception e) {
+            try { startActivity(new android.content.Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Exception e2) { }
+        }
+    }
+
+    /** Puts a screen on the status page. Wake.java uses it too. */
+    void show(Screen s) {
+        holdScreen();       // every status screen comes through here: waking ones keep the screen on, the rest don't
+        if (opened) return;
+        // A redraw of the same buttons (the home card's "Last used" ticking on) keeps the focus where it was.
+        Screen was = screen;
+        if (was != null && was != s && was.isHome() && s.isHome() && was.labels.equals(s.labels) && was.off.equals(s.off))
+            s.focus = was.focus;
+        screen = s; sub = false;
+        web.evaluateJavascript("screen(" + s.json() + ");claudeStatus(" + claudeJson() + ")", null);
+    }
+
+    /** A screen reached from the home card (how to wake it, how to ask Claude): Back returns to the card. */
+    private void showSub(Screen s) { show(s); sub = true; }
+    private boolean sub = false;
+
+    /** The reference code on the screen now, for the TV report (so Claude sees what the viewer sees). */
+    String ref() { Screen s = screen; return opened || s == null ? "" : s.ref; }
+
+    // ---- the home screen: one computer card (Screen.home, drawn by status.html) ----
+    // It shows when the app opens and the computer is asleep, and when the viewer picks Home from the Back menu (or
+    // presses Back twice on the desktop). Its actions use only what the app already has: the wake request (Wake.java),
+    // the desktop's own address (Open), and the desktop's message box (talk.py on port 6085) for Ask Claude.
+    // Back on the card leaves the app, with no "are you sure?".
+    private boolean stayHome = false;     // the viewer chose Home: don't open the desktop by itself when it's on
+    private String homeUrl = null;        // the desktop's address while it's on behind the home card
+    private String homeNote = "";         // what just happened ("Sent to Claude."), under the card for a minute
+    private final Runnable clearNote = new Runnable() { public void run() { homeNote = ""; refreshHint(); } };
+
+    /** "asleep", "waking" (this TV asked Claude to wake it a moment ago) or "on". */
+    private String homeState() {
+        if (!asleep) return "on";
+        return wake.recentlySent() ? "waking" : "asleep";
+    }
+
+    private Screen homeScreen() {
+        final String state = homeState();
+        Screen s = Screen.home(ComputerPicker.label(host), state, lastUsedText());
+        if (state.equals("on")) {
+            s.button("Open", new Runnable() { public void run() {
+                stayHome = false;
+                if (homeUrl != null) open(homeUrl); else recheck.run();
+            } });
+        } else if (state.equals("waking")) {
+            s.button("Show progress", new Runnable() { public void run() { stayHome = false; wake.resume(); } });
+        } else {
+            s.button("Wake", new Runnable() { public void run() {
+                stayHome = false;
+                if (wake.canWake()) wake.begin(); else showSub(howToWake());
+            } });
+        }
+        s.button("Ask Claude", new Runnable() { public void run() {
+            if (state.equals("on")) askClaude(); else showSub(askFromPhone());
+        } });
+        if (MANY_COMPUTERS && picker.count() > 1)
+            s.button("Other computers", new Runnable() { public void run() { picker.show(); } });
+        return s.hint(homeHint());
+    }
+
+    /** The line under the card: what just happened, else how to wake it from here (when this TV can't yet). */
+    private String homeHint() {
+        if (!homeNote.isEmpty()) return homeNote;
+        return asleep ? wake.hint() : "";
+    }
+
+    /** Wake on a TV that can't wake the computer itself (no wake token yet): how to do it from the phone. */
+    private Screen howToWake() {
+        Screen s = new Screen("Wake your computer", "Ask Claude to turn it on:").icon("asleep");
+        s.steps = true;
+        s.hint("To wake it from this TV next time, ask Claude once: “set up waking from the TV”.");
+        s.small("This TV opens the desktop by itself as soon as it's on.");
+        return s.button("Done", backHome);
+    }
+
+    /** Ask Claude while the computer is asleep: Claude can't hear the TV yet, so it's the phone. */
+    private Screen askFromPhone() {
+        return new Screen("Ask Claude from your phone", "Your computer is asleep, so Claude can't hear this TV yet.")
+            .icon("claude")
+            .steps("Open Claude on your phone or computer.", "Go to your Claude's Computer session.", "Tell Claude what's wrong.")
+            .button("Done", backHome);
+    }
+
+    private final Runnable backHome = new Runnable() { public void run() {
+        sub = false; shown = ""; status(asleep ? "asleep" : "home", "", "");
+    } };
+
+    /** Ask Claude while the computer is on: a message into the desktop's message box (talk.py, port 6085), which
+     *  wakes the Claude session that runs the desktop (inbox-watch.sh). What Claude then does shows in the
+     *  "Claude is fixing it" panel, if Claude writes claude_status (tv-app/README.md). */
+    private boolean talkForwarding = false;
+    private void askClaude() {
+        setNote("Sending to Claude…");
+        final String ref = lostRef;
+        new Thread(new Runnable() { public void run() {
+            if (!talkForwarding) talkForwarding = Ccrdnet.forward(16085, "ccrd:6085").isEmpty();
+            int code = 0;
+            java.net.HttpURLConnection c = null;
+            try {
+                String msg = "From the TV: please take a look at this computer, something isn't working right."
+                    + (ref.isEmpty() ? "" : " The TV last showed ref " + ref + ".");
+                c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:16085/send").openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(10000); c.setUseCaches(false);
+                c.setRequestMethod("POST"); c.setDoOutput(true);
+                c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+                c.setRequestProperty("X-From", "the TV");
+                c.getOutputStream().write(msg.getBytes("UTF-8"));
+                code = c.getResponseCode();
+            } catch (Exception e) {
+                android.util.Log.w("ClaudeDesktop", "ask claude: " + e.getClass().getSimpleName());
+            } finally { if (c != null) c.disconnect(); }
+            final int got = code;
+            handler.post(new Runnable() { public void run() {
+                android.util.Log.i("ClaudeDesktop", "ask claude: HTTP " + got);
+                setNote(got == 200 ? "Sent to Claude. When it starts on it, you'll see what it's doing here."
+                    : "Couldn't reach Claude just now. You can also ask in the Claude app on your phone.");
+            } });
+        } }, "ask-claude").start();
+    }
+
+    private void setNote(String n) {
+        homeNote = n;
+        handler.removeCallbacks(clearNote);
+        handler.postDelayed(clearNote, 60000);
+        refreshHint();
+    }
+
+    /** Leave the desktop for the home card (Home in the Back menu, or Back twice). The computer stays on; the stream
+     *  is closed, and Open brings it back. */
+    void goHome() {
+        if (!opened) return;
+        noteUsed();
+        opened = false; misses = 0; reloads = 0;
+        handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(streamCheck);
+        handler.removeCallbacks(firstFrame);
+        curtain.hideNow(); menu.hide(); claudePanel.hide();
+        mic = false; micBadge.setVisibility(View.GONE);
+        stayHome = true; asleep = false; reconnecting = false; lostRef = ""; homeUrl = current;
+        holdScreen();
+        screen = homeScreen();
+        shown = keyFor("home", "");
+        web.loadUrl("file:///android_asset/status.html");     // statusPageReady() draws the card
+        web.requestFocus();
+        handler.removeCallbacks(this);
+        handler.postDelayed(this, RETRY_MS);
+    }
+
+    /** "Last used here 2 hours ago": when this TV last had the desktop on screen (kept per computer). */
+    private void noteUsed() { getSharedPreferences("desktop", 0).edit().putLong("used-" + host, System.currentTimeMillis()).apply(); }
+    private String lastUsedText() {
+        if (opened) return "";
+        long t = getSharedPreferences("desktop", 0).getLong("used-" + host, 0);
+        if (t == 0) return "Not opened on this TV yet";
+        long min = (System.currentTimeMillis() - t) / 60000;
+        if (min < 2) return "Last used here just now";
+        if (min < 60) return "Last used here " + min + " minutes ago";
+        long h = min / 60;
+        if (h < 24) return "Last used here " + (h == 1 ? "an hour" : h + " hours") + " ago";
+        long d = h / 24;
+        return "Last used here " + (d == 1 ? "yesterday" : d + " days ago");
+    }
+
+    // ---- "Claude is fixing it": claude_status from the desktop's tv-config.json (tv-app/README.md) ----
+    // Read every 5 s while the app is in front, over the private network (port 6083, the same file the house name
+    // comes from). Shown on the status screens by status.html, over the desktop by ClaudePanel. Hidden when absent.
+    private ClaudePanel claudePanel;
+    private String claudeText = "";
+    private double claudeProgress = -1;
+    private boolean configForwarding = false, claudeReading = false;
+    private int claudeMisses = 0;
+    private final Runnable claudePoll = new Runnable() { public void run() {
+        handler.postDelayed(this, 5000);
+        if (claudeReading || !"Running".equals(Ccrdnet.state())) return;
+        claudeReading = true;
+        new Thread(new Runnable() { public void run() {
+            String text = null; double progress = -1;
+            java.net.HttpURLConnection c = null;
+            try {
+                if (!configForwarding) configForwarding = Ccrdnet.forward(16083, "ccrd:6083").isEmpty();
+                c = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:16083/tv-config.json").openConnection();
+                c.setConnectTimeout(4000); c.setReadTimeout(4000); c.setUseCaches(false);
+                if (c.getResponseCode() == 200) {
+                    java.io.InputStream in = c.getInputStream();
+                    java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[4096]; int n;
+                    while ((n = in.read(buf)) > 0 && b.size() < 65536) b.write(buf, 0, n);
+                    in.close();
+                    // The file also holds the house name's key: only claude_status is read, and nothing is logged.
+                    org.json.JSONObject cs = new org.json.JSONObject(b.toString("UTF-8")).optJSONObject("claude_status");
+                    text = cs == null ? "" : cs.optString("text", "").trim();
+                    progress = cs == null ? -1 : cs.optDouble("progress", -1);
+                    if (Double.isNaN(progress)) progress = -1;
+                }
+            } catch (Exception e) { text = null; }
+            finally { if (c != null) c.disconnect(); }
+            final String t = text; final double p = progress;
+            handler.post(new Runnable() { public void run() {
+                claudeReading = false;
+                // A missed read or two (the desktop busy, a blip) doesn't hide the panel; a steady silence does.
+                if (t == null) { if (++claudeMisses < 3) return; setClaude("", -1); return; }
+                claudeMisses = 0;
+                setClaude(t.length() > 140 ? t.substring(0, 139) + "…" : t, p);
+            } });
+        } }, "claude-status").start();
+    } };
+
+    private void setClaude(String text, double progress) {
+        if (text.equals(claudeText) && progress == claudeProgress) return;
+        claudeText = text; claudeProgress = progress;
+        if (opened) claudePanel.update(text, progress);
+        else web.evaluateJavascript("claudeStatus(" + claudeJson() + ")", null);
+    }
+
+    private String claudeJson() {
+        if (claudeText.isEmpty()) return "null";
+        try { return new org.json.JSONObject().put("text", claudeText).put("progress", claudeProgress).toString(); }
+        catch (Exception e) { return "null"; }
     }
 
     // ---- used by Wake.java ----
     boolean isAsleep() { return asleep && !opened; }
     void refreshHint() {
-        String h = wake.hint();
-        if (MANY_COMPUTERS && picker.count() > 1) h = "This is " + ComputerPicker.label(host) + ". Press ◀ ▶ (on a desktop: hold Back, or Ctrl+Alt+Tab) to switch computers.\n" + h;
-        web.evaluateJavascript("setWakeHint(" + JSONObject.quote(h) + ")", null);
+        if (!opened && !sub && (shown.startsWith("asleep|") || shown.startsWith("home|")) && !wake.busy() && !wake.waking()) {
+            shown = ""; status(asleep ? "asleep" : "home", "", "");
+        }
     }
-    void refreshStatus() { shown = ""; handler.post(this); }
-    void wakeRequested() { wakeAskedAt = System.currentTimeMillis(); handler.removeCallbacks(this); handler.postDelayed(this, 5000); }
+    void refreshStatus() {
+        shown = "";
+        if (asleep && !opened && !wake.busy() && !wake.waking()) status("asleep", "", "");   // straight back, not after the next check
+        handler.post(this);
+    }
+    void wakeRequested() { holdScreen(); handler.removeCallbacks(this); handler.postDelayed(this, 5000); }
 
     private void open(String url) {
+        boolean woke = wake.waking();
         wake.reset();
-        opened = true;
+        opened = true; reconnecting = false; screen = null; stayHome = false; sub = false;
         current = url;
+        holdScreen();
+        noteUsed();
+        claudePanel.update(claudeText, claudeProgress);
         mic = false; micBadge.setVisibility(View.GONE);   // a freshly opened desktop page starts with the mic off
         web.loadUrl(url);
+        // The last stage covers the half-loaded page until the first picture arrives.
+        curtain.show(woke ? Screen.WAKE : Screen.COLD, 2, woke ? "Your computer is on. Bringing up its screen."
+            : "Bringing up your computer's screen.", "Almost there.");
+        watchFirstFrame();
         handler.postDelayed(watchdog, 30000);
         reloads = 0;
         handler.removeCallbacks(streamCheck);
@@ -341,6 +684,27 @@ public class MainActivity extends Activity implements Runnable {
 
     private String current = null;
     private int misses = 0;
+
+    /** Lifts the curtain once the stream's first picture has arrived (checked twice a second). The stream check
+     *  below still reloads or gives up as before; after 90 s the curtain goes anyway, so it can never hide a
+     *  desktop that is working. */
+    private int frameTries = 0;
+    private void watchFirstFrame() {
+        handler.removeCallbacks(firstFrame);
+        frameTries = 0;
+        handler.postDelayed(firstFrame, 500);
+    }
+    private final Runnable firstFrame = new Runnable() { public void run() {
+        if (!opened || !curtain.showing()) { curtain.hideNow(); return; }
+        web.evaluateJavascript("String(window.videoChunksReceived||0)",
+            new android.webkit.ValueCallback<String>() { public void onReceiveValue(String v) {
+                if (!opened) return;
+                long chunks = 0;
+                try { chunks = Long.parseLong(v.replace("\"", "")); } catch (Exception e) { }
+                if (chunks > 0 || ++frameTries > 180) { curtain.lift(); return; }
+                handler.postDelayed(firstFrame, 500);
+            } });
+    } };
 
     /** While the desktop is on screen: if it stops answering for about half a minute (the cloud computer went to
      *  sleep), go back to the status screen, which reopens the desktop as soon as it is back. */
@@ -352,7 +716,7 @@ public class MainActivity extends Activity implements Runnable {
             handler.post(new Runnable() { public void run() {
                 if (!opened) return;
                 misses = ok ? 0 : misses + 1;
-                if (misses >= 2) { lost(); return; }
+                if (misses >= 2) { lost("CCRD-D1"); return; }
                 handler.postDelayed(watchdog, ok ? 15000 : 8000);
             } });
         } }, "watchdog").start();
@@ -373,7 +737,7 @@ public class MainActivity extends Activity implements Runnable {
                 long chunks = 0;
                 try { chunks = Long.parseLong(v.replace("\"", "")); } catch (Exception e) { }
                 if (chunks > 0) { reloads = 0; return; }
-                if (++reloads > 3) { lost(); return; }
+                if (++reloads > 3) { lost("CCRD-D2"); return; }
                 android.util.Log.i("ClaudeDesktop", "no video yet, reloading (" + reloads + ")");
                 web.reload();
                 handler.postDelayed(streamCheck, 20000);
@@ -383,16 +747,23 @@ public class MainActivity extends Activity implements Runnable {
     /** The status page has (re)loaded: send it the current status again. */
     void statusPageReady() {
         if (opened) return;
-        String k = shown; shown = "";
-        if (!k.isEmpty()) { String[] a = k.split("\\|", -1); status(a[0], a.length > 1 ? a[1] : "", a.length > 2 ? a[2] : ""); }
+        if (screen != null) show(screen);
     }
 
-    /** The desktop page failed to load, or stopped answering. */
-    void lost() {
+    /** The desktop page failed to load (CCRD-D3), stopped answering (D1), or its picture never started (D2).
+     *  The status page says "Reconnecting…" while it looks for the computer again. */
+    void lost(String ref) {
         if (!opened) return;
-        opened = false; misses = 0; shown = ""; asleep = true;
+        opened = false; misses = 0; shown = ""; asleep = false; reconnecting = true; lostRef = ref;
+        holdScreen();
+        android.util.Log.i("ClaudeDesktop", "lost the desktop: " + ref);
+        noteUsed();
+        curtain.hideNow(); menu.hide(); claudePanel.hide();
         handler.removeCallbacks(watchdog);
         handler.removeCallbacks(streamCheck);
+        handler.removeCallbacks(firstFrame);
+        screen = new Screen("Reconnecting…", "The connection dropped. If your computer is still on, your apps are where you left them.")
+            .icon("busy").ref(ref);
         web.loadUrl("file:///android_asset/status.html");
         handler.postDelayed(this, 1500);
     }
@@ -449,6 +820,17 @@ public class MainActivity extends Activity implements Runnable {
             if (ev.getAction() == KeyEvent.ACTION_UP) unblank();
             return true;
         }
+        if (menu.showing()) {                                   // the Back menu is up: it takes every key
+            boolean up = ev.getAction() == KeyEvent.ACTION_UP;
+            boolean ok = code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
+            if (code == KeyEvent.KEYCODE_BACK) { if (up) goHome(); return true; }   // Back again: the home card
+            if (code == KeyEvent.KEYCODE_ESCAPE) { if (up) closeMenu(); return true; }
+            if (!up && code == KeyEvent.KEYCODE_DPAD_UP) menu.move(-1);
+            else if (!up && code == KeyEvent.KEYCODE_DPAD_DOWN) menu.move(1);
+            else if (ok && !up && ev.getRepeatCount() == 0) menuOk = true;
+            else if (ok && up && menuOk) { menuOk = false; menu.click(); }
+            return true;
+        }
         if (picker.showing()) {                                 // the computer picker is up: it takes the keys
             if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
                 if (backHeld) { if (ev.getAction() == KeyEvent.ACTION_UP) backHeld = false; return true; }   // the hold that opened it
@@ -470,8 +852,11 @@ public class MainActivity extends Activity implements Runnable {
             if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) picker.show();
             return true;
         }
-        // On the status screens, left/right on the remote switch computers (when there is more than one).
-        if (MANY_COMPUTERS && !opened && !wake.busy() && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+        // On the status screens, left/right on the remote switch computers (when there is more than one). Not on the
+        // home card: there they move along its buttons, and "Other computers" is one of them.
+        Screen cur = screen;
+        boolean row = !opened && !wake.busy() && cur != null && cur.row;
+        if (MANY_COMPUTERS && !opened && !wake.busy() && !row && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
             if (ev.getAction() == KeyEvent.ACTION_DOWN && picker.count() > 1) picker.show();
             return true;
         }
@@ -480,19 +865,54 @@ public class MainActivity extends Activity implements Runnable {
             if (ev.getAction() == KeyEvent.ACTION_DOWN && ev.getRepeatCount() == 0) toggleMic();
             return true;
         }
+        // On the desktop, a short Back opens the menu (Google TV: Back from playback opens an overlay; Back again
+        // goes Home). The desktop page never gets Back.
+        if (opened && code == KeyEvent.KEYCODE_BACK) {
+            if (ev.getAction() == KeyEvent.ACTION_UP && !ev.isCanceled()) showMenu();
+            return true;
+        }
         if (opened || code == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(ev);   // Back: onBackPressed
         boolean down = ev.getAction() == KeyEvent.ACTION_DOWN;
         if (down && wake.key(code)) { swallow = code; return true; }
         if (!down && code == swallow) { swallow = 0; return true; }
-        // OK checks again right away (it also checks by itself).
-        if (!wake.busy() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER)) {
-            if (down) { shown = ""; handler.post(this); }
+        // The screen's buttons: up/down (left/right on the home card's row) moves the one focus, OK does what the
+        // focused one says. Arrows that lead nowhere do nothing.
+        Screen s = screen;
+        boolean vertical = code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN;
+        boolean horizontal = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT;
+        if (row && s == cur && s.hasButtons() && (vertical || horizontal)) {
+            if (down && horizontal && s.move(code == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1)) web.evaluateJavascript("focusButton(" + s.focus + ")", null);
+            return true;
+        }
+        if (!wake.busy() && s != null && s.hasButtons() && vertical) {
+            if (down && s.move(code == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1)) web.evaluateJavascript("focusButton(" + s.focus + ")", null);
+            return true;
+        }
+        // OK: the focused button, or (a screen without buttons) check again right away; it also checks by itself.
+        if (!wake.busy() && (code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER)) {
+            if (down && ev.getRepeatCount() == 0) {
+                Runnable r = s == null ? null : s.focused();
+                swallow = code;
+                if (r != null) r.run(); else recheck.run();
+            }
             return true;
         }
         return super.dispatchKeyEvent(ev);
     }
     private int swallow = 0;
-    private boolean backHeld = false;
+    private boolean backHeld = false, menuOk = false;
+
+    // ---- the Back menu on the desktop (StreamMenu.java) ----
+    private StreamMenu menu;
+    private Curtain curtain;
+    private void showMenu() {
+        if (!opened) return;
+        menuOk = false;
+        menu.show(ComputerPicker.label(host), MANY_COMPUTERS, mic);
+    }
+    void closeMenu() { menu.hide(); web.requestFocus(); }
+    void showPicker() { picker.show(); }
+    void menuMic() { toggleMic(); }
 
 
     // ---- more than one computer (ComputerPicker.java) ----
@@ -509,6 +929,7 @@ public class MainActivity extends Activity implements Runnable {
     void switchTo(String h) {
         picker.hide();
         if (h.equals(host)) return;
+        if (opened) noteUsed();
         host = h;
         getSharedPreferences("desktop", 0).edit().putString("host", h).apply();
         Ccrdnet.setDesktop(h);
@@ -518,8 +939,13 @@ public class MainActivity extends Activity implements Runnable {
             opened = false; misses = 0; reloads = 0;
             handler.removeCallbacks(watchdog);
             handler.removeCallbacks(streamCheck);
+            handler.removeCallbacks(firstFrame);
         }
-        asleep = false; shown = "";
+        curtain.hideNow(); menu.hide(); claudePanel.hide();
+        holdScreen();
+        claudeText = ""; claudeProgress = -1; claudeMisses = 0;   // the next read is the new computer's
+        asleep = false; reconnecting = false; shown = ""; stayHome = false; sub = false;
+        screen = Screen.stage(Screen.COLD, 1, "Switching to " + ComputerPicker.label(h) + ".", "Usually a few seconds.");
         web.loadUrl("file:///android_asset/status.html");
         handler.removeCallbacks(this);
         handler.postDelayed(this, 1200);
@@ -575,8 +1001,13 @@ public class MainActivity extends Activity implements Runnable {
 
     @Override
     public void onBackPressed() {
-        if (!opened && wake.key(KeyEvent.KEYCODE_BACK)) return;
-        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+        if (opened) { showMenu(); return; }
+        if (wake.key(KeyEvent.KEYCODE_BACK)) return;                   // out of a PIN or waking screen
+        if (sub) { backHome.run(); return; }                           // out of "how to wake" / "ask from your phone"
+        if (slow != 0) { keepWaiting.run(); return; }                  // out of "taking longer" / "ask Claude"
+        // Otherwise (the home card, or a wait) leave the app, with no "are you sure?". Never the page history: going
+        // "back" in it showed a stale status page over a desktop that was still connected.
+        super.onBackPressed();
     }
 
     /** True when a physical keyboard (Bluetooth or USB) is connected. TV remotes don't count. */

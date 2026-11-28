@@ -1,21 +1,22 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
 /* Sizes are in rem: 1rem is 10px of a 1920-wide screen, whatever size the TV's browser reports.
    The TV app's own screens, styled like Google TV's: plain white and grey on near-black, one thing per screen,
-   text on the left, picture on the right, inside the TV's safe margins (5%). */
+   text on the left, picture on the right, inside the TV's safe margins (5%: 48 dp at the sides, 27 dp top and
+   bottom, which is 9.6rem and 5.4rem here). Nothing is ever drawn outside .frame. */
 html{font-size:calc(100vw / 192)}
 html,body{margin:0;height:100%;background:#131314;color:#e3e3e3;font-family:"Google Sans",Roboto,sans-serif}
 .frame{position:fixed;top:5.4rem;right:9.6rem;bottom:5.4rem;left:9.6rem;display:flex;flex-direction:column}
 .brand{height:5.2rem;width:auto;align-self:flex-start;opacity:.9}
-.main{flex:1;display:flex;align-items:center;gap:9.6rem}
+.main{flex:1;display:flex;align-items:center;gap:9.6rem;min-height:0}
 .text{flex:1;max-width:98rem}
 .side{width:44rem;display:flex;justify-content:center}
 h1{font-size:6rem;line-height:1.15;margin:0 0 2.4rem;font-weight:400;color:#f1f3f4}
 p{font-size:3rem;line-height:1.45;margin:0 0 1.8rem;color:#c4c7c5}
 ol{font-size:3rem;line-height:1.6;margin:0.4rem 0 2.2rem;padding-left:4.4rem;color:#e3e3e3}
 ol b{font-weight:500;color:#fff}
-.url{font-size:2.2rem;color:#9aa0a6;word-break:break-all}
-.small{font-size:2.2rem;color:#8e918f;margin-top:2.6rem}
-#hint{font-size:2.6rem;color:#c4c7c5;display:none}
+.url{font-size:2.4rem;color:#9aa0a6;word-break:break-all}
+.small{font-size:2.4rem;color:#8e918f;margin-top:2.6rem}
+#hint,#estimate{font-size:2.6rem;color:#c4c7c5;display:none;white-space:pre-line}
 #qr{background:#fff;padding:2.4rem;border-radius:1.6rem;display:none}
 #qr img{display:block;width:40rem;height:40rem;image-rendering:pixelated}
 #icon{display:none}
@@ -27,105 +28,213 @@ ol b{font-weight:500;color:#fff}
 #pin span{width:8.8rem;height:10.8rem;border-radius:1.2rem;background:#1f1f20;border:0.2rem solid #3c4043;display:flex;
   align-items:center;justify-content:center;font-size:5.2rem;color:#f1f3f4}
 #pin span.cur{border:0.3rem solid #e8eaed}
+/* Named stages: one bar per stage, the current one moving, its name under it. */
+#stages{display:none;gap:1.6rem;margin:0.4rem 0 2.4rem}
+#stages div{flex:1;max-width:28rem}
+#stages i{display:block;height:0.6rem;border-radius:0.3rem;background:#3c4043;overflow:hidden;position:relative}
+#stages .done i{background:#e8eaed}
+#stages .now i:after{content:"";position:absolute;top:0;bottom:0;width:40%;background:#e8eaed;border-radius:0.3rem;
+  animation:slide 1.4s ease-in-out infinite}
+@keyframes slide{from{left:-40%}to{left:100%}}
+#stages span{display:block;font-size:2.4rem;color:#8e918f;margin-top:1.2rem}
+#stages .now span{color:#f1f3f4}
+/* Buttons, focused the Google TV way: exactly one in focus; it turns white, grows 5% and glows. */
+#buttons{display:none;flex-direction:column;align-items:flex-start;gap:1.6rem;margin-top:3.2rem}
+.btn{font-size:2.8rem;line-height:1;padding:2rem 4rem;border-radius:99rem;background:#2b2c2e;color:#e3e3e3;font-weight:500;
+  transform-origin:left center;transition:transform .15s ease-out,box-shadow .15s ease-out,background .15s}
+.btn.focus{background:#f1f3f4;color:#1f1f1f;transform:scale(1.05);
+  box-shadow:0 0 0 0.4rem rgba(255,255,255,.28),0 0 3.2rem rgba(255,255,255,.35)}
+.btn.off{opacity:.38}
+#buttons.row{flex-direction:row;flex-wrap:wrap;gap:2rem;margin-top:4.8rem}
+#buttons.row .btn{transform-origin:center center}
+#note{font-size:2.4rem;line-height:1.4;color:#9aa0a6;margin:2.4rem 0 0;display:none}
+/* The home screen: one computer card, its actions in a row under it. Only the focused button is lit. */
+body.home .text{max-width:none}
+body.home .side{display:none}
+body.home #card,body.home #cardhint{width:120rem}
+body.home #title,body.home #msg{display:none}
+#card{display:none;width:104rem;box-sizing:border-box;padding:5.2rem 5.6rem 5rem;border-radius:3.2rem;
+  background:linear-gradient(160deg,#232426 0%,#1b1c1d 100%);box-shadow:0 0 0 0.1rem rgba(255,255,255,.07),0 2.4rem 6rem rgba(0,0,0,.45)}
+body.home #card{display:block}
+.ctop{display:flex;align-items:center;gap:5.2rem}
+.pc{width:30rem;flex:none}
+.pc .scr{height:18.4rem;border-radius:1.6rem;background:#0e0e0f;box-shadow:inset 0 0 0 0.3rem #3a3b3d;
+  display:flex;align-items:center;justify-content:center;overflow:hidden}
+.pc .stand{width:7rem;height:2.2rem;margin:0 auto;background:#3a3b3d;border-radius:0 0 .6rem .6rem}
+.pc .scr svg{width:7.2rem;height:7.2rem;fill:#5f6368}
+.st-on .pc .scr{background:radial-gradient(120% 140% at 30% 20%,#e08a6b 0%,#c96442 45%,#5a2a1c 100%);box-shadow:inset 0 0 0 0.3rem #4a4b4d}
+.st-on .pc .scr svg{fill:#fff3ee}
+.st-waking .pc .scr{background:linear-gradient(120deg,#2a1d18,#7a3d28,#2a1d18);background-size:300% 100%;animation:dawn 2.4s ease-in-out infinite}
+.st-waking .pc .scr svg{fill:#f3c3b0}
+@keyframes dawn{0%{background-position:0% 50%}50%{background-position:100% 50%}100%{background-position:0% 50%}}
+.eyebrow{font-size:2.4rem;color:#9aa0a6;margin-bottom:1rem}
+.cname{font-size:6.4rem;line-height:1.1;color:#f1f3f4;margin-bottom:1.8rem}
+.cstate{font-size:2.8rem;color:#c4c7c5;display:flex;align-items:center;gap:1.4rem;flex-wrap:wrap}
+.cstate .dot{width:1.6rem;height:1.6rem;border-radius:50%;background:#80868b;flex:none}
+.st-on .cstate .dot{background:#6fcf97;box-shadow:0 0 1.2rem rgba(111,207,151,.6)}
+.st-waking .cstate .dot{background:#f2b05e;animation:breathe 1.2s ease-in-out infinite alternate}
+@keyframes breathe{from{opacity:1}to{opacity:.3}}
+.cstate .sep{color:#5f6368}
+#cardhint{font-size:2.4rem;line-height:1.4;color:#9aa0a6;margin:3.2rem 0 0;white-space:pre-line;box-sizing:border-box}
+#list{display:none;font-size:3rem;line-height:1.6;margin:0.4rem 0 2.2rem;padding-left:4.4rem;color:#e3e3e3}
+/* "Claude is fixing it": a panel on the right with one line of what Claude is doing and a progress bar. */
+#claude{display:none;position:fixed;right:9.6rem;top:50%;transform:translateY(-50%);width:56rem;box-sizing:border-box;
+  padding:4rem 4.4rem 4.4rem;border-radius:2.8rem;background:rgba(32,33,35,.97);
+  box-shadow:0 0 0 0.1rem rgba(255,255,255,.1),0 2.4rem 6rem rgba(0,0,0,.55)}
+body.claude-on #claude{display:block}
+body.claude-on .side{visibility:hidden}
+body.claude-on .text{max-width:98rem}
+body.claude-on.home #card,body.claude-on.home #cardhint{width:98rem}
+#claude .who{display:flex;align-items:center;gap:1.4rem;font-size:2.4rem;color:#d97757;font-weight:500;margin-bottom:2.2rem}
+#claude .who svg{width:3.2rem;height:3.2rem;fill:#d97757;animation:breathe 1.4s ease-in-out infinite alternate}
+#claude .what{font-size:3.2rem;line-height:1.35;color:#f1f3f4;margin-bottom:3.2rem}
+#claude .bar{height:0.8rem;border-radius:0.4rem;background:#3c4043;overflow:hidden;position:relative}
+#claude .bar b{position:absolute;left:0;top:0;bottom:0;background:#d97757;border-radius:0.4rem;transition:width .6s ease-out}
+#claude .bar.any b{width:40%;animation:slide 1.4s ease-in-out infinite}
+#claude .pct{font-size:2.2rem;color:#9aa0a6;margin-top:1.6rem}
+/* The reference code, in small print at the bottom of the safe area. */
+#ref{font-size:2.4rem;color:#80868b;letter-spacing:.05em;min-height:2.4rem}
 </style><script src="qrcode.js"></script></head><body><div class="frame">
 <img class="brand" src="logo-wide.png" alt="">
 <div class="main">
-  <div class="text">
-    <h1 id="title">Starting…</h1><p id="msg">Connecting to your private network.</p>
+  <div class="text" id="text">
+    <h1 id="title">Connecting securely…</h1><p id="msg">Joining your private network.</p>
+    <div id="stages"></div><p id="estimate"></p>
     <ol id="steps" style="display:none"><li>Open <b>Claude</b> on your phone or computer.</li>
       <li>Go to your <b>Claude's Computer</b> session.</li><li>Say <b>“desktop on”</b>.</li></ol>
+    <ol id="list"></ol>
     <div id="pin"><span></span><span></span><span></span><span></span></div><p id="hint"></p>
     <p class="url" id="url"></p><p class="small" id="detail"></p>
+    <div id="card"><div class="ctop">
+        <div class="pc"><div class="scr" id="scr"></div><div class="stand"></div></div>
+        <div><div class="eyebrow">Your computer</div><div class="cname" id="cname"></div>
+          <div class="cstate"><i class="dot"></i><span id="cstate"></span><span class="sep" id="csep">·</span><span id="clast"></span></div></div>
+      </div><div id="cardbuttons"></div></div>
+    <p id="cardhint"></p>
+    <div id="buttons"></div><p id="note"></p>
   </div>
   <div class="side"><div id="qr"></div><div id="icon"></div></div>
-</div></div><script>
-// Line icons (Material), drawn in one colour. The app passes some of them by name (the emoji it used to show).
+</div><div id="ref"></div></div>
+<div id="claude"><div class="who"><svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.4 6.4 1.6-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6z"/><path d="M19 15l.9 2.1 2.1.9-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>Claude is fixing it</div>
+  <div class="what" id="cwhat"></div><div class="bar" id="cbar"><b></b></div><div class="pct" id="cpct"></div></div>
+<script>
+// Line icons (Material), drawn in one colour.
 var ICONS = {
   asleep: '<svg viewBox="0 0 24 24"><path d="M12.34 2.02C6.59 1.82 2 6.42 2 12c0 5.52 4.48 10 10 10 3.71 0 6.93-2.02 8.66-5.02-7.51-.25-12.09-8.43-8.32-14.96z"/></svg>',
   offline: '<svg viewBox="0 0 24 24"><path d="M23.64 7c-.45-.34-4.93-4-11.64-4-1.5 0-2.89.19-4.15.48L18.18 13.8 23.64 7zm-6.6 8.22L3.27 1.44 2 2.72l2.05 2.06C1.91 5.76.59 6.82.36 7l11.63 14.49.01.01.01-.01 3.9-4.86 3.32 3.32 1.27-1.27-3.46-3.46z"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>',
   done: '<svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>',
   warning: '<svg viewBox="0 0 24 24"><path d="M1 21h22L12 2 1 21zm12-3h-2v-2h2v2zm0-4h-2v-4h2v4z"/></svg>',
-  busy: '<div class="spin"></div>'
+  claude: '<svg viewBox="0 0 24 24"><path d="M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 12h-2v-2h2v2zm0-4h-2V6h2v4z"/></svg>',
+  busy: '<div class="spin"></div>',
+  computer: '<svg viewBox="0 0 24 24"><path d="M12 2l2.1 6.4 6.4 1.6-6.4 2.1L12 18.5l-2.1-6.4L3.5 10l6.4-1.6z"/></svg>'
 };
-var BY_EMOJI = {"\u{1F511}": "lock", "✅": "done", "⚠️": "warning", "⚠": "warning", "⏳": "busy"};
 function setIcon(name) {
-  var ic = document.getElementById("icon"), html = ICONS[BY_EMOJI[name] || name];
+  var ic = el("icon"), html = ICONS[name];
   if (html) { ic.innerHTML = html; ic.style.display = "block"; }
 }
 
-// Called by the app: kind is the node state ("NeedsLogin", "Starting", "Running", ...) or one of
-// "offline", "checking", "asleep". retryMs: how often the app checks again on its own.
-var lastUrl = "", timer = null, wakeHint = "";
-// Called by the app. setWakeHint: the extra line on the asleep screen. panel: a plain message. pin: the PIN pad
-// (n digits entered so far; cur is the digit being chosen with the remote's up/down, or -1).
-function setWakeHint(text) { wakeHint = text || ""; var h = document.getElementById("hint"); if (h.dataset.on === "1") { h.textContent = wakeHint; } }
+var lastUrl = "", timer = null;
+function el(id) { return document.getElementById(id); }
+function show(id, on) { el(id).style.display = on ? "block" : "none"; }
 function clearAll() {
   if (timer) { clearInterval(timer); timer = null; }
-  ["qr", "steps", "icon"].forEach(function (id) { show(id, false); });
-  document.getElementById("pin").style.display = "none";
-  var h = document.getElementById("hint"); h.style.display = "none"; h.dataset.on = "0";
-  document.getElementById("url").textContent = ""; document.getElementById("detail").textContent = "";
+  ["qr", "steps", "icon", "hint", "estimate"].forEach(function (id) { show(id, false); });
+  ["pin", "stages", "buttons", "list", "note"].forEach(function (id) { el(id).style.display = "none"; });
+  ["url", "detail", "ref", "note", "cardhint"].forEach(function (id) { el(id).textContent = ""; });
+  document.body.classList.remove("home");
+  el("buttons").className = "";
+  el("text").appendChild(el("buttons")); el("text").appendChild(el("note"));
 }
-function panel(title, msg, detail, icon) {
+function text(id, t) { el(id).textContent = t || ""; if (t && (id === "hint" || id === "estimate")) show(id, true); }
+
+// Called by the app (Screen.java): one whole screen. The wording lives in the app; this only draws it.
+function screen(s) {
   clearAll();
-  document.getElementById("title").textContent = title; document.getElementById("msg").textContent = msg;
-  document.getElementById("detail").textContent = detail || "";
-  if (icon) setIcon(icon);
+  text("title", s.title); text("msg", s.msg); text("hint", s.hint); text("estimate", s.estimate);
+  text("detail", s.small); text("url", s.url);
+  el("ref").textContent = s.ref ? "ref " + s.ref : "";
+  if (s.icon) setIcon(s.icon);
+  if (s.steps) show("steps", true);
+  if (s.qr) {
+    if (s.qr !== lastUrl) {
+      lastUrl = s.qr;
+      var qr = qrcode(0, "M"); qr.addData(s.qr); qr.make();
+      el("qr").innerHTML = qr.createImgTag(10, 0);
+    }
+    show("icon", false); show("qr", true);
+  }
+  if (s.stages && s.stages.length) {
+    var st = el("stages"); st.innerHTML = "";
+    s.stages.forEach(function (name, i) {
+      var d = document.createElement("div"); d.className = i < s.stage ? "done" : i === s.stage ? "now" : "";
+      d.appendChild(document.createElement("i"));
+      var l = document.createElement("span"); l.textContent = name; d.appendChild(l);
+      st.appendChild(d);
+    });
+    st.style.display = "flex";
+  }
+  if (s.list && s.list.length) {
+    var ol = el("list"); ol.innerHTML = "";
+    s.list.forEach(function (t) { var li = document.createElement("li"); li.textContent = t; ol.appendChild(li); });
+    ol.style.display = "block";
+  }
+  if (s.card) drawCard(s);
+  var b = el("buttons"); b.innerHTML = "";
+  (s.buttons || []).forEach(function (label, i) {
+    var x = document.createElement("div"); x.className = "btn"; x.textContent = label;
+    if (s.off && s.off[i]) x.setAttribute("data-off", "1");
+    b.appendChild(x);
+  });
+  if (s.row) b.className = "row";
+  if (s.buttons && s.buttons.length) { b.style.display = "flex"; focusButton(s.focus || 0); }
+  if (s.note) { el("note").textContent = s.note; el("note").style.display = "block"; }
+  if (s.countdown) {
+    var left = Math.round(s.countdown / 1000), n = left;
+    el("detail").textContent = "Checking again in " + n + " s.";
+    timer = setInterval(function () { n = n > 1 ? n - 1 : left; el("detail").textContent = n === left ? "Checking…" : "Checking again in " + n + " s."; }, 1000);
+  }
 }
+// Exactly one button is in focus; up/down on the remote moves it (the app handles the keys).
+function focusButton(i) {
+  var all = document.querySelectorAll("#buttons .btn");
+  for (var k = 0; k < all.length; k++)
+    all[k].className = "btn" + (k === i ? " focus" : "") + (all[k].getAttribute("data-off") ? " off" : "");
+}
+// The home screen's computer card. The buttons and the note move inside the card; clearAll() puts them back.
+var STATES = { asleep: "Asleep", waking: "Waking…", on: "On" };
+function drawCard(s) {
+  var c = s.card;
+  document.body.classList.add("home");
+  el("card").className = "st-" + c.state;
+  el("scr").innerHTML = c.state === "asleep" ? ICONS.asleep : ICONS.computer;
+  text("cname", c.name); text("cstate", STATES[c.state] || c.state); text("clast", c.last);
+  el("csep").style.display = c.last ? "inline" : "none";
+  el("cardbuttons").appendChild(el("buttons")); el("cardbuttons").appendChild(el("note"));
+  el("cardhint").textContent = s.hint || "";
+  show("hint", false);
+}
+// "Claude is fixing it" (tv-config.json's claude_status, which the app reads): {text, progress 0-100}, or null to
+// hide it. Without a progress number the bar just moves.
+function claudeStatus(c) {
+  var on = !!(c && c.text);
+  document.body.classList.toggle("claude-on", on);
+  if (!on) return;
+  text("cwhat", c.text);
+  var bar = el("cbar"), p = typeof c.progress === "number" && c.progress >= 0 ? Math.min(100, c.progress) : -1;
+  bar.className = p < 0 ? "bar any" : "bar";
+  bar.firstChild.style.width = p < 0 ? "" : p + "%";
+  el("cpct").textContent = p < 0 ? "" : p >= 100 ? "Done." : "About " + Math.round(p) + "% done";
+}
+// The PIN pad (Wake.java): n digits entered so far; cur is the digit being chosen with up/down, or -1.
 function pin(title, msg, n, cur, detail) {
-  panel(title, msg, detail, "lock");
+  clearAll();
+  text("title", title); text("msg", msg); text("detail", detail); setIcon("lock");
   var boxes = document.querySelectorAll("#pin span");
   for (var i = 0; i < boxes.length; i++) {
     boxes[i].textContent = i < n ? "•" : (i === n && cur >= 0 ? String(cur) : "");
     boxes[i].className = i === n ? "cur" : "";
   }
-  document.getElementById("pin").style.display = "flex";
-}
-function show(id, on) { document.getElementById(id).style.display = on ? "block" : "none"; }
-function setStatus(kind, url, err, retryMs) {
-  var t = document.getElementById("title"), m = document.getElementById("msg"),
-      u = document.getElementById("url"), q = document.getElementById("qr"), d = document.getElementById("detail");
-  clearAll();
-  d.textContent = err ? err : "";
-  if (kind === "NeedsLogin" && url) {
-    t.textContent = "Connect this TV";
-    m.textContent = "Scan the code with your phone and sign in to Tailscale, the private network between this TV and your computer. You only do this once.";
-    u.textContent = url;
-    if (url !== lastUrl) {
-      lastUrl = url;
-      var qr = qrcode(0, "M"); qr.addData(url); qr.make();
-      q.innerHTML = qr.createImgTag(10, 0);
-    }
-    show("qr", true);
-  } else if (kind === "NeedsLogin" || kind === "NeedsMachineAuth") {
-    setIcon("busy");
-    t.textContent = "Signing in…";
-    m.textContent = kind === "NeedsMachineAuth"
-      ? "This TV is waiting to be approved in your Tailscale admin console."
-      : "Getting a sign-in code from Tailscale.";
-  } else if (kind === "offline") {
-    setIcon("offline");
-    t.textContent = "No internet";
-    m.textContent = "This TV isn't connected to the internet. Check its Wi-Fi or network cable. This screen continues by itself once it's back.";
-  } else if (kind === "checking" || kind === "Running") {
-    setIcon("busy");
-    t.textContent = "Looking for your computer…"; m.textContent = "Connected to your private network.";
-  } else if (kind === "asleep") {
-    setIcon("asleep");
-    t.textContent = "Your computer is asleep";
-    m.textContent = "It sleeps when nobody is using it. To start it:";
-    show("steps", true);
-    var h = document.getElementById("hint"); h.textContent = wakeHint; h.style.display = "block"; h.dataset.on = "1";
-    var left = Math.round((retryMs || 10000) / 1000), n = left;
-    d.textContent = "Checking again in " + n + " s.";
-    timer = setInterval(function () { n = n > 1 ? n - 1 : left; d.textContent = n === left ? "Checking…" : "Checking again in " + n + " s."; }, 1000);
-  } else if (kind === "Error") {
-    setIcon("warning");
-    t.textContent = "Couldn't connect"; m.textContent = "This TV couldn't join your private network (Tailscale). It keeps trying.";
-  } else {
-    setIcon("busy");
-    t.textContent = "Starting…"; m.textContent = "Connecting to your private network (Tailscale).";
-  }
+  el("pin").style.display = "flex";
 }
 </script></body></html>

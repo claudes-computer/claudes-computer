@@ -19,8 +19,10 @@ class Updater {
         // Android answers an update here, not to the screen, so a settings page left open can't swallow it.
         // Once per process (the activity can be created many times), and only for install sessions this app
         // started: any app could send this broadcast, but it can't know a session number we haven't used.
+        // Android 13+: not exported, so only this app (the installer answers through this app's own PendingIntent)
+        // can send it; Android 14 refuses a receiver registered without saying.
         synchronized (Updater.class) { if (registered) return; registered = true; }
-        ctx.registerReceiver(new android.content.BroadcastReceiver() {
+        android.content.BroadcastReceiver r = new android.content.BroadcastReceiver() {
             @Override public void onReceive(Context c, android.content.Intent i) {
                 if (!SESSIONS.contains(i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_SESSION_ID, -1))) return;
                 int st = i.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999);
@@ -29,7 +31,10 @@ class Updater {
                 android.content.Intent confirm = (android.content.Intent) i.getParcelableExtra(android.content.Intent.EXTRA_INTENT);
                 if (confirm != null) c.startActivity(confirm.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
             }
-        }, new android.content.IntentFilter(INSTALL_STATUS));
+        };
+        android.content.IntentFilter f = new android.content.IntentFilter(INSTALL_STATUS);
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(r, f, Context.RECEIVER_NOT_EXPORTED);
+        else ctx.registerReceiver(r, f);
     }
 
     /** Hands a downloaded APK to Android's installer. Android shows its own "update this app?" screen and only
@@ -64,7 +69,9 @@ class Updater {
             s.fsync(out); out.close(); in.close();
             if (helperPresses) HelperLink.call(ctx, HelperLink.EXPECT_INSTALL, pkg, 5);   // no helper: the person presses
             android.content.Intent back = new android.content.Intent(INSTALL_STATUS).setPackage(ctx.getPackageName());
-            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? 1 << 25 : 0);   // mutable
+            // Mutable (Android 12+ makes you say): the installer adds the status to it. Named for this app's package,
+            // so Android 14 doesn't count it as an implicit intent (a mutable implicit one is refused there).
+            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? android.app.PendingIntent.FLAG_MUTABLE : 0);
             s.commit(android.app.PendingIntent.getBroadcast(ctx, id, back, flags).getIntentSender());
             s.close();
             return "";

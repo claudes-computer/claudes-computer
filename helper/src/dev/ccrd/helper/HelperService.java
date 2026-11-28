@@ -70,6 +70,12 @@ public class HelperService extends Service {
                             catch (Exception e) { android.util.Log.w(TAG, "boot: " + e); }
                         }
                     }
+                    // Classic adb doesn't survive a restart: get in once through wireless debugging and switch it
+                    // back on, so the helper and the home computer keep a way in that survives Wi-Fi hops.
+                    for (int t = 0; t < 3; t++) {
+                        try { android.util.Log.i(TAG, "boot: adb at " + new Adb(HelperService.this).connect()); break; }
+                        catch (Exception e) { android.util.Log.w(TAG, "boot: adb " + e); Thread.sleep(20000); }
+                    }
                 } catch (InterruptedException e) { }
                 finally { release(); }
             } }, "boot").start();
@@ -165,7 +171,17 @@ public class HelperService extends Service {
             }
             case SHELL:
                 hold();
-                try { return new Adb(this).shell(arg, 60); } finally { release(); }
+                try {
+                    // Android switches wireless debugging off whenever the Wi-Fi drops (standby), not only at a
+                    // restart: switch it back on first (WRITE_SECURE_SETTINGS, granted once) and give it a moment.
+                    try {
+                        if (android.provider.Settings.Global.getInt(getContentResolver(), "adb_wifi_enabled", 0) == 0) {
+                            android.provider.Settings.Global.putInt(getContentResolver(), "adb_wifi_enabled", 1);
+                            Thread.sleep(3000);
+                        }
+                    } catch (SecurityException e) { android.util.Log.i(TAG, "shell: can't turn on wireless debugging (" + e + ")"); }
+                    return new Adb(this).shell(arg, 60);
+                } finally { release(); }
             default:
                 return prefs.getBoolean("paired", false) ? "paired" : "not paired";
         }
