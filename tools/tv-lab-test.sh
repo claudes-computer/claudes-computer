@@ -88,7 +88,9 @@ fi
 say "screensaver started ($how): $(dreaming)"; shot 1c-screensaver
 sleep 60
 say "still: $(dreaming)"
-pstate(){ sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep -m2 -o -E 'curProcState=[0-9A-Z_]*|isFrozen=[a-z]*|mFrozen=[a-z]*' | tr '\n' ' '; }
+# Android's own verdict on the app (Android 10+): FGS/TOP/... is safe, CACHED_* is what Android 12+ freezes.
+UID=$(sh dumpsys package $PKG | grep -m1 -o 'userId=[0-9]*' | cut -d= -f2)
+pstate(){ sh cmd activity get-uid-state "$UID" 2>/dev/null | head -1; }
 if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
 # The app must keep a foreground service while it is away from the screen: without one Android 12+ files it as a
 # cached app and freezes it, and a frozen app drops off the private network (Claude can't reach the TV).
@@ -120,7 +122,7 @@ fi
 say "--- power off and on"
 sh input keyevent SLEEP; sleep 45
 say "screen: $(sh dumpsys power | grep -m1 -o 'mWakefulness=[A-Za-z]*')  standby active: $(lps | sed -n 's/^ *mIsActive=//p' | head -1)"
-if alive; then say "app while off: running ($(sh dumpsys activity processes | grep -A12 "ProcessRecord.*$PKG" | grep -m1 -o 'curProcState=[0-9A-Z_]*'), frozen=$(sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep -m1 -o 'isFrozen=[a-z]*'))"
+if alive; then say "app while off: running ($(pstate))"
 else say "app while off: not running"; fi
 say "stay-alive service while off: $([ "$(sh dumpsys activity services $PKG | grep -c "isForeground=true")" -gt 0 ] && echo running || echo 'NOT running')"
 [ "$(sh dumpsys activity services $PKG | grep -c "isForeground=true")" -gt 0 ] || { say "power off: FAILED (the app would be frozen on Android 12+)"; FAIL=1; }
