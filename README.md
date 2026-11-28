@@ -1,13 +1,20 @@
 # Claude's Computer
 
-## Your TV is your desktop computer now. All it takes is your Claude subscription.
+## A claude.ai/code container as a persistent Linux desktop on your Android TV, over Tailscale.
 
 ![Claude's Computer](docs/media/logo-dark.png)
 
-Every Claude Code session on the web comes with its own computer. This Android TV app makes it yours, on your TV,
-as a full desktop: Chrome, documents, files, sound, and Claude right there to set things up and
-fix them. Walk to the TV in another room and it's the same desktop, right where you left
-it. No PC to buy, no extra monthly bill. Plug in a cheap keyboard and mouse.
+Every Claude Code session on the web runs in its own Ubuntu container. This turns that container (or the
+[Docker image](#experimental), on any Linux box) into a full desktop and streams it to an Android TV / Google TV.
+
+- **Compute:** XFCE, Chrome, sound, files and Claude itself, in a claude.ai/code session you keep pinned. Your files,
+  settings and Chrome logins (encrypted, once you set a vault password) are backed up to your Google Drive, so a replaced container comes back the same.
+- **Network:** the desktop joins your tailnet. The TV app is also an exit node and a route to your home network, so
+  the desktop browses from your home IP instead of a datacenter one, and Claude can reach your home devices when asked.
+- **Client:** an Android TV app (`tv-app/`) that shows the desktop (Selkies, WebRTC), takes a USB or Bluetooth
+  keyboard and mouse, and signs in with a QR code scanned on your phone. Nothing to install on a PC.
+
+No PC to buy, no extra monthly bill: it runs on the Claude plan you already have.
 
 **Alpha build.** It works, it isn't finished, and things will break. Free and open source, built by one person.
 **[☕ Tip jar](https://ko-fi.com/stuckdrew)**: if it's useful to you, tips keep it going.
