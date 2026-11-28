@@ -90,4 +90,4 @@ fi
 if [ $found = 1 ]; then echo "make-public: FAILED, fix the findings above (or extend ALLOW for a placeholder)"; exit 1; fi
 echo "make-public: clean"
 echo "reminder: commits show their author's email. Commit the public copy as the project's public address"
-echo "  (git config user.email drew@thecardiffgroup.us), squashed to one commit so no older history goes public."
+echo "  (git config user.email set to your own address), squashed to one commit so no older history goes public."
