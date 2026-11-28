@@ -90,6 +90,13 @@ sleep 60
 say "still: $(dreaming)"
 pstate(){ sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep -m2 -o -E 'curProcState=[0-9A-Z_]*|isFrozen=[a-z]*|mFrozen=[a-z]*' | tr '\n' ' '; }
 if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
+# The app must keep a foreground service while it is away from the screen: without one Android 12+ files it as a
+# cached app and freezes it, and a frozen app drops off the private network (Claude can't reach the TV).
+fgs=$(sh dumpsys activity services $PKG | grep -c "isForeground=true")
+say "stay-alive service under screensaver: $([ "$fgs" -gt 0 ] && echo running || echo 'NOT running')"
+refused=$(adb logcat -d -s ClaudeDesktop:* | grep -m1 "keep playing:" | cut -c1-200)
+[ -n "$refused" ] && say "service start refused: $refused"
+[ "$fgs" -gt 0 ] || { say "screensaver: FAILED (the app would be frozen on Android 12+)"; FAIL=1; }
 sh input keyevent DPAD_CENTER; sleep 4; shot 1c-after
 say "after a button: $(alive && echo running || echo 'not running'), in front: $(sh dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[a-z.]*/[A-Za-z.]*' | head -1)"
 sh dumpsys battery reset >/dev/null; sh settings put global stay_on_while_plugged_in "${STAY:-0}" >/dev/null; sh input keyevent WAKEUP
