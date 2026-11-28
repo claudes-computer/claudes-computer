@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -34,11 +35,24 @@ public class KeepPlaying extends Service {
         } else {
             b = new Notification.Builder(this);
         }
-        b.setSmallIcon(getApplicationInfo().icon).setContentTitle("Claude's Computer")
+        // The status bar wants a one-colour icon (an adaptive launcher icon there is refused on some Androids).
+        // Looked up by name: the R class's package changes with APP_ID builds.
+        int small = getResources().getIdentifier("ic_notify", "drawable", getPackageName());
+        b.setSmallIcon(small != 0 ? small : getApplicationInfo().icon).setContentTitle("Claude's Computer")
             .setContentText(intent != null && intent.getBooleanExtra("standby", false)
                 ? "Standing by. Open the app to come back to your desktop."
                 : "The desktop's sound keeps playing. Open the app to come back.").setOngoing(true);
-        startForeground(1, b.build());
+        // Android 10+ takes the service's type here too (Android 14 refuses a foreground service without one; the
+        // manifest declares mediaPlayback). Android 12+ can still refuse a start from the background: then the app
+        // carries on without the service rather than crashing. On Android 13+ the notification is shown only if
+        // the person allowed notifications (never asked: see the manifest); the service runs either way.
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(1, b.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            else startForeground(1, b.build());
+        } catch (Exception e) {
+            android.util.Log.w("ClaudeDesktop", "keep playing: " + e);
+            stopSelf();
+        }
         return START_NOT_STICKY;
     }
 

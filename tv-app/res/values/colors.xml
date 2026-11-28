@@ -1,0 +1,4 @@
+<resources>
+    <!-- The adaptive icon's background: the app's screens (brand/make.py draws the rest). -->
+    <color name="ic_launcher_background">#131314</color>
+</resources>

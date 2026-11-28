@@ -10,8 +10,10 @@ D=/opt/ccrd
 H=/home/desk
 . $D/ccrd.conf 2>/dev/null || true
 export DEBIAN_FRONTEND=noninteractive
+T0=$SECONDS; step(){ echo "install: $* ($((SECONDS-T0)) s)"; }   # one line per section, even when it is skipped
 
 # ---- Network check ------------------------------------------------------------------------------------------
+step "Network check"
 # The desktop needs the environment's network access set to Full (Chrome, Firefox, Tailscale and the themes
 # download from their own sites). Say so plainly instead of failing later on a bare download error.
 if ! curl -fs -m 15 -o /dev/null https://dl.google.com/linux/linux_signing_key.pub; then
@@ -21,6 +23,7 @@ if ! curl -fs -m 15 -o /dev/null https://dl.google.com/linux/linux_signing_key.p
 fi
 
 # ---- Packages -----------------------------------------------------------------------------------------------
+step "Packages"
 apt-get update -qq
 # The desktop itself: virtual screen, XFCE, sound, file manager and viewers, printing, and the tools our scripts use.
 apt-get install -y -qq --no-install-recommends \
@@ -41,6 +44,7 @@ apt-get install -y -qq --no-install-recommends \
   fonts-noto-cjk fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation2 fonts-noto-color-emoji
 
 # ---- Downloads from their own sites -------------------------------------------------------------------------
+step "Downloads from their own sites"
 # Chrome. Check for the real one: /usr/bin/google-chrome* may already exist as our own launcher or another
 # browser's wrapper (a fresh cloud image ships one that points at Playwright's Chromium).
 if [ ! -x /opt/google/chrome/google-chrome ]; then
@@ -79,11 +83,13 @@ if [ ! -d /usr/share/themes/Mint-Y-Dark-Aqua ]; then
 fi
 
 # ---- The desktop's own user account (apps like VLC refuse to run as root) ------------------------------------
+step "The desktop's own user account"
 id desk >/dev/null 2>&1 || useradd -m -s /bin/bash -u 1500 desk
 mkdir -p $D $H/.pki/nssdb $H/.config/autostart $H/.config/gtk-3.0 \
   $H/Desktop $H/Documents $H/Downloads $H/Pictures $H/Music $H/Videos
 
 # ---- Tailscale (runs in userspace; no system install) -------------------------------------------------------
+step "Tailscale"
 if [ ! -x $D/tailscale ]; then
   curl -fsSL https://pkgs.tailscale.com/stable/tailscale_1.104.7_amd64.tgz | tar xz -C $D --strip-components=1
 fi
@@ -94,6 +100,7 @@ fi
 [ ! -f $D/ts.state ] || chmod 600 $D/ts.state
 
 # ---- Selkies (the stream) -----------------------------------------------------------------------------------
+step "Selkies"
 if [ ! -x /opt/selkies/bin/selkies ]; then
   python3 -m venv /opt/selkies && /opt/selkies/bin/pip install -q selkies==2.2.1
 fi
@@ -104,6 +111,7 @@ for f in /opt/selkies/lib/python3*/site-packages/selkies/selkies_web/selkies-cor
 done
 
 # ---- Trust the cloud machine's own web proxy ----------------------------------------------------------------
+step "Trust the cloud machine's own web proxy"
 # When there's no home route, browsers go out through the machine's proxy, which re-signs HTTPS with Anthropic's
 # certificates. Chrome reads them from the desktop user's certificate store, Firefox from its policy file.
 certutil -d sql:$H/.pki/nssdb -L >/dev/null 2>&1 || certutil -d sql:$H/.pki/nssdb -N --empty-password
@@ -125,10 +133,11 @@ for f in /usr/local/share/ca-certificates/*.crt; do   # e.g. *proxy*.crt (Codex)
 done
 
 # ---- Our own scripts, launchers and settings ----------------------------------------------------------------
+step "Our own scripts, launchers and settings"
 for s in desktop-on.sh keepawake.sh apply-look.sh fix-python-apps.sh \
          chrome.sh firefox.sh \
          tailscale-up.sh ts-join.sh home-route.sh tv-keep.sh wake-token.sh house-check.sh \
-         save.sh restore.sh chrome-db-check.py vault-password.sh a11y.py tv-update.sh claude-window.sh patch-selkies-audio.sh computer-name.sh inbox-watch.sh tv-helper-setup.sh tv-open.sh tv-remote.py tv-standby-test.sh ccrd talk.py; do
+         save.sh restore.sh chrome-db-check.py vault-password.sh a11y.py tv-update.sh claude-window.sh patch-selkies-audio.sh computer-name.sh icon-top-right.sh inbox-watch.sh tv-helper-setup.sh tv-open.sh tv-remote.py tv-standby-test.sh ccrd talk.py claude-status.sh; do
   install -m 755 "$HERE/$s" $D/$s
 done
 cp "$HERE/wallpaper.png" $D/wallpaper.png
@@ -141,6 +150,7 @@ install -m 755 "$HERE/files/chrome.desktop" $H/Desktop/chrome.desktop
 cp "$HERE/files/welcome.desktop" $A/ccrd-welcome.desktop
 cp "$HERE/files/send.desktop" $A/ccrd-send.desktop
 install -m 755 "$HERE/files/send.desktop" $H/Desktop/ccrd-send.desktop
+cp "$HERE/files/google-drive.desktop" $A/ccrd-google-drive.desktop
 cp "$HERE/files/welcome-autostart.desktop" $H/.config/autostart/ccrd-welcome.desktop
 # Every Chrome launcher (file associations, other apps) must go through our wrapper: stock Chrome won't start here.
 ln -sf $D/chrome.sh /usr/bin/google-chrome-stable
@@ -179,4 +189,5 @@ chown -R desk:desk $H
 chmod 750 $H
 # The clock: CCRD_TZ if set (desktop-on.sh applies it too); otherwise home-route.sh asks the TV for its time zone.
 [ -n "$CCRD_TZ" ] && [ -f "/usr/share/zoneinfo/$CCRD_TZ" ] && ln -sf "/usr/share/zoneinfo/$CCRD_TZ" /etc/localtime
+step "done"
 exit 0

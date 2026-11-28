@@ -58,18 +58,50 @@ final class Adb {
 
     /** Connects to the TV's wireless debugging; returns the device's adb name. */
     String connect() throws Exception {
+        // The port that worked last time, first: wireless debugging keeps its port until it is switched off, and
+        // finding it again (announcement, then a port scan) can take most of a minute.
+        // Classic adb (port 5555) first: unlike wireless debugging it doesn't switch off when the TV hops to another
+        // mesh access point or the Wi-Fi reconnects; it lasts until the TV restarts.
+        if (run(null, 5, "connect", "127.0.0.1:5555").contains("connected")
+            && run(null, 5, "-s", "127.0.0.1:5555", "shell", "echo ok").trim().equals("ok")) return "127.0.0.1:5555";
+        android.content.SharedPreferences prefs = ctx.getSharedPreferences("adb", Context.MODE_PRIVATE);
+        String last = prefs.getString("port", null);
+        if (last != null) {
+            String target = "127.0.0.1:" + last;
+            if (run(null, 5, "connect", target).contains("connected")
+                && run(null, 5, "-s", target, "shell", "echo ok").trim().equals("ok")) return target;
+        }
+        String target = find_and_connect();
+        prefs.edit().putString("port", target.substring(target.lastIndexOf(':') + 1)).apply();
+        return classic(target);
+    }
+
+    /** In through wireless debugging: switch on classic adb as well and use it from now on. */
+    private String classic(String target) throws Exception {
+        try {
+            run(null, 10, "-s", target, "tcpip", "5555");
+            for (int i = 0; i < 6; i++) {
+                Thread.sleep(1000);
+                if (run(null, 5, "connect", "127.0.0.1:5555").contains("connected")
+                    && run(null, 5, "-s", "127.0.0.1:5555", "shell", "echo ok").trim().equals("ok")) return "127.0.0.1:5555";
+            }
+        } catch (Exception e) { android.util.Log.i("ccrd-helper", "classic adb: " + e); }
+        return target;
+    }
+
+    private String find_and_connect() throws Exception {
         String port = find("_adb-tls-connect._tcp");
         if (port != null) {
             String target = "127.0.0.1:" + port;
             String r = run(null, 30, "connect", target);
-            if (r.contains("connected")) return target;
+            if (r.contains("connected")) return classic(target);
         }
         // The TV doesn't always announce it (after a restart it sometimes doesn't): look for the port ourselves.
         // Wireless debugging listens on a random port from 30000 up; only it answers adb's handshake.
         for (int p : openPorts(30000, 50000)) {
             String target = "127.0.0.1:" + p;
-            String r = run(null, 8, "connect", target);
-            if (r.contains("connected") && run(null, 10, "-s", target, "shell", "echo ok").trim().equals("ok")) return target;
+            String r = run(null, 4, "connect", target);
+            if (r.contains("connected") && run(null, 5, "-s", target, "shell", "echo ok").trim().equals("ok")) return target;
             run(null, 5, "disconnect", target);
         }
         throw new Exception("wireless debugging isn't on (Developer options > Wireless debugging)");

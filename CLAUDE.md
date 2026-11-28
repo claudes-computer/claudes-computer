@@ -49,6 +49,10 @@ addresses are private: never put them in this repository.
 - **Anything else on the TVs** (home computer setup, the experimental helper, tune-ups, standby tests): follow
   `docs/advanced-tv.md`, and only when the user asks for it.
 
+**Show what you're doing on the TV:** while fixing or changing something the person may be watching, run
+`/opt/ccrd/claude-status.sh "Restarting the sound service…" [percent]` (one short line; update it as you go), then
+`/opt/ccrd/claude-status.sh --done`. The TV app shows it as the "Claude is fixing it" panel.
+
 **Driving the desktop:** use the accessibility tree, not screenshots: `/opt/ccrd/a11y.py apps|tree|do|focus`
 run as `desk` with DISPLAY=:1 and the session's DBUS_SESSION_BUS_ADDRESS (from xfce4-session's environment).
 Screenshots only when stuck. Arrange windows with XFCE's own snapping, never pixel geometry (Chrome's borders

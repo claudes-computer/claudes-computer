@@ -1,6 +1,46 @@
 # Changelog
 
-## 1.0-alpha
+All notable changes to Claude's Computer. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- TV app: a new banner on the Google TV home screen with the name in it, and a new app icon that fits every
+  launcher's shape (round, squircle, themed). Both stay sharp on 4K TVs.
+- TV app: the Back menu shows the version and build number in small print.
+- TV app: every computer on your network shows up as a tile. Hold Back on a desktop, or press ◀ ▶, to switch.
+- TV app: an "off" that keeps the TV awake for TVs that drop Wi-Fi in standby. The screen goes black, the backlight
+  dims and the sound is muted. Any button brings it back.
+
+### Changed
+- TV app: waits name their stage ("Waking your computer", "Starting the desktop", "Connecting securely") and give an
+  honest estimate. A long wait offers "Keep waiting" or "Ask Claude to look".
+- TV app: each error is one plain sentence with one button and a small reference code (CCRD-…). The TV's report to
+  the computer carries the same code.
+- TV app: Back on the desktop opens a small menu, and Back again goes to the Home screen. It used to step back to a
+  stale status page.
+- TV app: the focused button or tile grows a little and glows, the Google TV way. Exactly one thing is in focus.
+- TV app: the half-loaded desktop stays covered until its first picture arrives. Overlays stay inside the TV's safe
+  area.
+- TV app: the app is listed for TVs only, and TVs without Wi-Fi (Ethernet only) are no longer excluded. This matters
+  only for app stores; installing from the file is unchanged.
+- TV app: the sound notification uses a proper one-colour status-bar icon.
+- TV app: built for Android 14 (target API 34), and it still runs on Android 5 and later. Updates, the sound that
+  keeps playing in the background and the repair helper follow the newer Android rules.
+- TV app: 64-bit TVs now run the app's 64-bit code. The download is larger (about 19 MB).
+- TV app: the screen stays on only while your desktop is showing or the TV is waking it. On the home and status
+  screens the TV's screensaver and Ambient Mode come on as usual.
+- TV app: plain (unencrypted) web traffic is allowed only inside the TV itself. Traffic to your computer still
+  goes over the private network.
+- TV app: on Android 10 and later the home network check-up may no longer see devices' hardware addresses, so it
+  may guess device makers less often.
+
+### Fixed
+- TV app: lifting the black screen always restores the TV's brightness. Before, it could stay dark.
+- TV app: the TV can be reached as soon as it is on your network, even when every desktop is asleep.
+- TV app: the app stays reachable after hanging up and in standby, so Android's app freezer no longer cuts it off.
+
+## [1.0-alpha] - 2026-11-25
 
 First public build.
 

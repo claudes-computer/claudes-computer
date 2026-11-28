@@ -20,5 +20,7 @@ if [ -f $JAR ]; then
 else echo "skipped: run tv-app/build.sh once first (it downloads the Android SDK)"; fi
 rm -rf "$O"
 echo "== network core (Go)"
-(cd tv-app/ccrdnet && GOFLAGS=-mod=mod go test -run 'TestIsDesktopName|TestSetDesktop' . 2>&1 | tail -3) ; [ ${PIPESTATUS[0]} = 0 ] || fail=1
+if [ -d tv-app/build/tailscale ] && command -v go >/dev/null; then
+  (set -o pipefail; cd tv-app/ccrdnet && GOFLAGS=-mod=mod go test -run 'TestIsDesktopName|TestSetDesktop' . 2>&1 | tail -3) || fail=1
+else echo "skipped: run tv-app/build.sh once first (it fetches the Tailscale sources the Go core builds against)"; fi
 [ $fail = 0 ] && echo "ALL OK" || { echo "SOME CHECKS FAILED"; exit 1; }

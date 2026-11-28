@@ -9,13 +9,24 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
+    <!-- Android 13+: the "sound keeps playing" notification. Never asked for (TVs rarely show notifications, and a
+         permission box on a TV gets in the way): the service runs either way, and the person can allow it in Settings. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Android 11+: the repair helper (HelperLink.java) is visible to this app only when named here. -->
+    <queries>
+        <package android:name="dev.ccrd.helper"/>
+    </queries>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
-    <uses-feature android:name="android.software.leanback" android:required="false"/>
+    <!-- A TV-only app: Play offers it to TVs and not to phones (installs from a file are not affected). -->
+    <uses-feature android:name="android.software.leanback" android:required="true"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-    <application android:label="@string/app_name" android:icon="@drawable/icon"
-        android:banner="@drawable/banner" android:usesCleartextTraffic="true"
-        android:theme="@style/App">
-        <activity android:name="dev.ccrd.tv.MainActivity" android:exported="true"
+    <!-- Wi-Fi is only used for a multicast lock (home network check-up); TVs on Ethernet only must still see the app. -->
+    <uses-feature android:name="android.hardware.wifi" android:required="false"/>
+    <!-- Icon and banner: drawn by brand/make.py (adaptive icon in res/mipmap-anydpi-v26, PNGs for older Androids). -->
+    <application android:label="@string/app_name" android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round" android:banner="@drawable/banner" android:usesCleartextTraffic="true"
+        android:networkSecurityConfig="@xml/network_security_config" android:theme="@style/App">
+        <activity android:name="dev.ccrd.tv.MainActivity" android:exported="true" android:banner="@drawable/banner"
             android:launchMode="singleTop" android:screenOrientation="landscape"
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout">
             <intent-filter>

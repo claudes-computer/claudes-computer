@@ -17,7 +17,11 @@ import org.json.JSONObject;
  *  On the "asleep" screen: OK, a 4-digit PIN, and the app calls that address. The PIN is there because the token
  *  starts a live Claude session on someone's account: not everyone who picks up the remote should be able to. */
 class Wake {
-    private static final int NORMAL = 0, INTRO = 1, PIN_NEW = 3, PIN_AGAIN = 4, PIN_ENTER = 5, WAKING = 6, NOTE = 7;
+    private static final int NORMAL = 0, INTRO = 1, PIN_NEW = 3, PIN_AGAIN = 4, PIN_ENTER = 5, WAKING = 6, NOTE = 7,
+        SLOW = 8, ASK = 9;   // waking is taking longer than usual: "Keep waiting / Ask Claude to look", and the latter's page
+    /** How long waking usually takes before the screen offers what to do next (a first start after a long sleep can
+     *  take a few minutes; the screen says "usually about a minute"). */
+    private static final long PATIENCE_MS = 150000;
 
     private final MainActivity act;
     private final WebView status;      // the app's status page
@@ -28,6 +32,9 @@ class Wake {
     private String digits = "", first = "";
     private int cur = -1;              // digit being chosen with up/down on a remote without number keys
     private long lastSent = 0;
+    private int stage = 0;             // which of Screen.WAKE the wake is at
+    private long patienceFrom = 0;
+    private boolean noteRetry = false; // the error's button is "Try again" (back to the PIN), not "OK"
 
     /** host: which computer this wakes ("ccrd", "ccrd-work", ...). Each has its own token (the desktop puts it in
      *  its own folder of the keep store) and its own PIN. */
@@ -39,21 +46,51 @@ class Wake {
     }
 
     /** True while one of this class's screens is up: the app's own status messages wait. */
-    boolean busy() { return mode != NORMAL && mode != WAKING; }
-    boolean waking() { return mode == WAKING; }
+    boolean busy() { return mode != NORMAL && !waking(); }
+    /** Waking: the app keeps checking for the computer behind these screens and opens it as soon as it answers. */
+    boolean waking() { return mode == WAKING || mode == SLOW || mode == ASK; }
+    boolean canWake() { return hasToken(); }
     private boolean hasToken() { return tokenFile.length() > 20; }
     /** The PIN belongs to the token it was chosen for: a new token from the desktop asks for a new PIN. */
     private boolean hasPin() { return prefs.contains("pin") && prefs.getLong("pin_for", 0) == tokenFile.lastModified(); }
 
-    /** The extra line on the asleep screen. */
+    /** The extra line on the asleep screen ("" when its button already says it). */
     String hint() {
         if (!hasToken()) return "To wake it from this TV instead, ask Claude once: “set up waking from the TV”.";
-        return hasPin() ? "Or wake it from here: press OK and enter your PIN."
-                        : "No phone handy? Press OK to choose a PIN for waking it from this TV.";
+        return hasPin() ? "" : "No phone handy? Choose a PIN once, then this TV can wake it.";
     }
+
+    /** The asleep screen's button, when this TV can wake the computer. */
+    String button() { return hasPin() ? "Wake it from this TV" : "Choose a PIN for waking"; }
 
     /** The desktop came up, or the app is leaving: drop back to normal. */
     void reset() { mode = NORMAL; digits = ""; first = ""; cur = -1; }
+
+    /** The asleep screen's button: the PIN, or (first time) what the PIN is for. */
+    void begin() {
+        if (!act.isAsleep() || !hasToken()) return;
+        if (hasPin()) { startPin(PIN_ENTER); return; }
+        mode = INTRO;
+        act.show(new Screen("Wake it from this TV",
+            "Choose a 4-digit PIN. After that, this TV can wake your computer without your phone.")
+            .icon("lock").small("Back cancels.").button("Choose a PIN", null));
+    }
+
+    /** Claude took a wake request from this TV in the last few minutes (the home card says "Waking…"). */
+    boolean recentlySent() { return lastSent > 0 && System.currentTimeMillis() - lastSent < PATIENCE_MS; }
+
+    /** Back to the waking stages for a request already sent (from the home card), without asking for the PIN again. */
+    void resume() {
+        if (!recentlySent()) { begin(); return; }
+        mode = WAKING; stage = 1; patienceFrom = lastSent;
+        act.wakeRequested();
+        drawWaking();
+    }
+
+    /** Called by the app's checking loop while waking: after a while, say so and offer what to do next. */
+    void tick() {
+        if (mode == WAKING && System.currentTimeMillis() - patienceFrom > PATIENCE_MS) { mode = SLOW; drawSlow(); }
+    }
 
     // ---- keys (only called while the desktop is not on screen) ----
 
@@ -63,20 +100,20 @@ class Wake {
         boolean back = code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE;
         switch (mode) {
             case NORMAL:
-                if (!ok || !act.isAsleep() || !hasToken()) return false;
-                if (hasPin()) startPin(PIN_ENTER);
-                else { mode = INTRO; panel("Wake it from this TV",
-                    "Choose a 4-digit PIN. After that, this TV can wake your computer without your phone: press OK on the asleep screen and enter the PIN.",
-                    "Press OK to choose a PIN, or Back to cancel.", "🔑"); }
-                return true;
+                return false;   // the asleep screen's button (MainActivity) calls begin()
             case INTRO:
                 if (ok) startPin(PIN_NEW); else if (back) leave();
                 return ok || back;
             case NOTE:
-                if (ok || back) leave();
+                if (ok && noteRetry && hasPin()) startPin(PIN_ENTER);
+                else if (ok || back) leave();
                 return true;
             case WAKING:
+                if (back) { leave(); return true; }   // back to the asleep screen; it still opens by itself
                 return ok;   // nothing to do; the app is already checking
+            case SLOW: case ASK:
+                if (back) { leave(); return true; }
+                return false;   // up/down/OK: the screen's buttons (MainActivity)
             default:
                 return pinKey(code, ok, back);
         }
@@ -119,9 +156,9 @@ class Wake {
             String salt = Long.toHexString(new java.security.SecureRandom().nextLong());
             prefs.edit().putString("salt", salt).putString("pin", hash(salt, entered)).putInt("tries", 0)
                 .putLong("pin_for", tokenFile.lastModified()).apply();
-            first = ""; mode = NOTE;
-            panel("This TV can wake your computer", "Next time it's asleep: press OK here and enter your PIN.", "Press OK.", "✅");
-            act.refreshHint();
+            first = ""; mode = NOTE; noteRetry = false;
+            act.show(new Screen("This TV can wake your computer",
+                "Next time it's asleep, choose “Wake it from this TV” and enter your PIN.").icon("done").button("Done", null));
             return;
         }
         // PIN_ENTER
@@ -153,33 +190,74 @@ class Wake {
         } catch (Exception e) { return ""; }
     }
 
-    private void panel(String title, String msg, String detail, String icon) {
-        status.evaluateJavascript("panel(" + JSONObject.quote(title) + "," + JSONObject.quote(msg) + ","
-            + JSONObject.quote(detail) + "," + JSONObject.quote(icon) + ")", null);
+    private void leave() { reset(); act.refreshStatus(); }
+
+    // ---- waking: named stages, then (if it takes long) what to do next ----
+
+    private void drawWaking() {
+        act.show(Screen.stage(Screen.WAKE, stage, stage == 0 ? "Asking Claude to turn it on."
+            : "Claude is starting it. The desktop opens by itself as soon as it's ready.", "Usually about a minute."));
     }
 
-    private void leave() { reset(); act.refreshStatus(); }
+    private void drawSlow() {
+        act.show(new Screen("This is taking longer than usual",
+            "After a long sleep it can take a few minutes. The desktop still opens by itself when it's ready.")
+            .icon("busy").ref("CCRD-W5")
+            .button("Keep waiting", new Runnable() { public void run() {
+                mode = WAKING; patienceFrom = System.currentTimeMillis(); drawWaking(); } })
+            .button("Ask Claude to look", new Runnable() { public void run() { mode = ASK; drawAsk(); } }));
+    }
+
+    /** "Ask Claude to look": the TV can't start a conversation by itself, so it says how, in three steps. Saying
+     *  "desktop on" makes Claude run the start again and read its log; the ref tells it what the TV saw. */
+    private void drawAsk() {
+        Screen s = new Screen("Ask Claude to look", "Claude can see what's holding your computer up and fix it.")
+            .icon("claude").ref("CCRD-W5")
+            .hint("Still stuck? Tell Claude “the TV says ref CCRD-W5”. This screen keeps checking meanwhile.")
+            .button("Keep waiting", new Runnable() { public void run() {
+                mode = WAKING; patienceFrom = System.currentTimeMillis(); drawWaking(); } });
+        s.steps = true;
+        act.show(s);
+    }
+
+    /** The wake didn't go through: one sentence, one button, a reference code. */
+    private void failed(int code) {
+        mode = NOTE;
+        String sentence, ref, button = "OK";
+        noteRetry = false;
+        if (code == 401 || code == 403 || code == 404) {
+            sentence = "This TV's permission to wake your computer has expired."; ref = "CCRD-W1";
+        } else if (code == 429) {
+            sentence = "Your computer has been woken too many times in the last hour."; ref = "CCRD-W2";
+        } else if (code == 0) {
+            sentence = "This TV couldn't reach Claude."; ref = "CCRD-W3"; button = "Try again"; noteRetry = true;
+        } else {
+            sentence = "Claude couldn't take the request just now."; ref = "CCRD-W4." + code; button = "Try again"; noteRetry = true;
+        }
+        act.show(Screen.error("Couldn't wake it from here", sentence, ref, button, null)
+            .small(code == 401 || code == 403 || code == 404
+                ? "Ask Claude to “set up waking from the TV” again. Meanwhile, say “desktop on” in the Claude app."
+                : "You can also say “desktop on” in the Claude app on your phone."));
+    }
 
     // ---- the wake call ----
 
     private void send() {
-        mode = WAKING;
-        panel("Waking your computer…", "Asking Claude to turn it on. This takes about a minute; the desktop opens by itself.", "", "⏳");
+        mode = WAKING; stage = 0; patienceFrom = System.currentTimeMillis();
         act.wakeRequested();
-        if (System.currentTimeMillis() - lastSent < 90000) return;      // already asked a moment ago
+        if (System.currentTimeMillis() - lastSent < 90000) { stage = 1; drawWaking(); return; }  // already asked a moment ago
+        drawWaking();
         new Thread(new Runnable() { public void run() {
             final int code = fire();
             handler.post(new Runnable() { public void run() {
                 android.util.Log.i("ClaudeDesktop", "wake: HTTP " + code);
-                if (code >= 200 && code < 300) { lastSent = System.currentTimeMillis(); return; }
-                if (mode != WAKING) return;
-                mode = NOTE;
-                panel("Couldn't wake it from here",
-                    code == 401 || code == 403 || code == 404 ? "The wake token isn't valid anymore. Ask Claude to set up waking from the TV again."
-                    : code == 429 ? "Too many wake-ups in the last hour. Try again later."
-                    : code == 0 ? "This TV couldn't reach Claude. Check its internet connection."
-                    : "Claude answered with error " + code + ".",
-                    "You can still say “desktop on” in the Claude app on your phone. Press OK.", "⚠️");
+                if (code >= 200 && code < 300) {
+                    lastSent = System.currentTimeMillis();
+                    if (mode == WAKING && stage == 0) { stage = 1; drawWaking(); }
+                    return;
+                }
+                if (mode != WAKING && mode != SLOW && mode != ASK) return;
+                failed(code);
             } });
         } }, "wake").start();
     }
