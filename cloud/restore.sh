@@ -36,6 +36,8 @@ fi
 restore_chrome(){
   if [ "$(rclone config show vault 2>/dev/null | awk -F' = ' '$1=="type"{print $2}')" != crypt ]; then
     note "Chrome profile not restored: no vault password set"
+  elif [ -z "$(rclone config show gdrive 2>/dev/null | awk -F' = ' '$1=="type"{print $2}')" ]; then
+    note "Chrome profile not restored: Google Drive isn't connected yet; saving the profile is paused"
   elif ! rclone lsf vault:chrome --max-depth 1 >/tmp/restore-vault.ls 2>/tmp/restore-vault.err \
        && ! grep -qi "directory not found" /tmp/restore-vault.err; then
     cat /tmp/restore-vault.err >> /tmp/save.err
