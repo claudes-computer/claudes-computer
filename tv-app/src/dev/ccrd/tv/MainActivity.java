@@ -230,6 +230,11 @@ public class MainActivity extends Activity implements Runnable {
             away = true;
             if (!screenIsOn()) hangUp("the TV turned off");
             else { sound.take(); KeepPlaying.start(this); }
+        } else if (!opened) {
+            // Left from the home card (screensaver, Home, another app): no desktop to keep playing, but the app must
+            // stay on the private network so Claude can still reach the TV. Without a running service Android 12+
+            // files it as a cached app and freezes it within seconds. onStart stops it again.
+            KeepPlaying.start(this, true);
         }
     }
 
