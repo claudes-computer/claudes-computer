@@ -122,6 +122,8 @@ sh input keyevent SLEEP; sleep 45
 say "screen: $(sh dumpsys power | grep -m1 -o 'mWakefulness=[A-Za-z]*')  standby active: $(lps | sed -n 's/^ *mIsActive=//p' | head -1)"
 if alive; then say "app while off: running ($(sh dumpsys activity processes | grep -A12 "ProcessRecord.*$PKG" | grep -m1 -o 'curProcState=[0-9A-Z_]*'), frozen=$(sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep -m1 -o 'isFrozen=[a-z]*'))"
 else say "app while off: not running"; fi
+say "stay-alive service while off: $([ "$(sh dumpsys activity services $PKG | grep -c "isForeground=true")" -gt 0 ] && echo running || echo 'NOT running')"
+[ "$(sh dumpsys activity services $PKG | grep -c "isForeground=true")" -gt 0 ] || { say "power off: FAILED (the app would be frozen on Android 12+)"; FAIL=1; }
 sh input keyevent WAKEUP; sleep 8; shot 2-woke
 alive && say "after wake: running" || say "after wake: not running"
 

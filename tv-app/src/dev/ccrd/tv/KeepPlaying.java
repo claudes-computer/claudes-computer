@@ -13,7 +13,8 @@ import android.os.IBinder;
 /** Keeps the app alive while it isn't on screen: while the desktop's sound keeps playing behind another app (the way
  *  a music app does), and, quietly, after the desktop hung up (the TV turned off, or another app took the speakers).
  *  Without it Android 12+ freezes the app within seconds (its cached-app freezer), and a frozen app drops off the
- *  private network, so Claude can't reach the TV. MainActivity stops it when the app comes back on screen. */
+ *  private network, so Claude can't reach the TV. MainActivity starts it whenever the app comes on screen (always
+ *  allowed) and leaves it running, so going away never depends on a start from the background. */
 public class KeepPlaying extends Service {
     static void start(Context c) { start(c, false); }
     /** standby: the desktop hung up; only stay reachable. */

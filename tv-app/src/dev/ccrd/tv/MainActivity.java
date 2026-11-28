@@ -230,11 +230,6 @@ public class MainActivity extends Activity implements Runnable {
             away = true;
             if (!screenIsOn()) hangUp("the TV turned off");
             else { sound.take(); KeepPlaying.start(this); }
-        } else if (!opened) {
-            // Left from the home card (screensaver, Home, another app): no desktop to keep playing, but the app must
-            // stay on the private network so Claude can still reach the TV. Without a running service Android 12+
-            // files it as a cached app and freezes it within seconds. onStart stops it again.
-            KeepPlaying.start(this, true);
         }
     }
 
@@ -248,7 +243,11 @@ public class MainActivity extends Activity implements Runnable {
         handler.removeCallbacks(heartbeat); handler.post(heartbeat);
         if (away && !steppedAside) pausedAt = 0;   // it kept playing, still connected: no reconnect needed
         away = false;
-        KeepPlaying.stop(this);
+        // The stay-reachable service runs the whole time the app does. It is started here, while the app is on screen
+        // (Android always allows that), so leaving by the screensaver, Home or the power button never needs a start
+        // from the background, which Android 12+ can refuse at exactly that moment (then the app is frozen and
+        // Claude can't reach the TV).
+        KeepPlaying.start(this, true);
         if (steppedAside) {                                              // it hung up while away: open it again
             steppedAside = false; pausedAt = 0;
             if (current != null) open(current);
