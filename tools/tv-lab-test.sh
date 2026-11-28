@@ -70,9 +70,11 @@ else say "blank: FAILED"; FAIL=1; fi
 say "--- screensaver over the home screen"
 # Pick a screensaver the TV has (emulators ship none set), pretend to be on mains power (screensavers only run then),
 # then start it; if no start command works, let the idle timeout start it like on a real TV.
-DREAM=$(sh cmd package query-services -a android.service.dreams.DreamService | grep -o '[a-z][A-Za-z0-9_.]*/[A-Za-z0-9_.$]*' | head -1)
+DREAM=$(sh cmd package query-services -a android.service.dreams.DreamService | grep -o '[a-z][a-z0-9_]*\.[a-z0-9_.]*/[A-Za-z0-9_.$]*' | head -1)
+# Does the app's own screen hold the TV awake? (Android's flag on the window; the desktop holds it on purpose.)
+say "app holds the screen on (home screen): $(sh dumpsys window windows | grep -A8 "$PKG/" | grep -q KEEP_SCREEN_ON && echo yes || echo no)"
 say "screensavers on this TV: ${DREAM:-none found}"
-sh dumpsys battery set ac 1 >/dev/null
+sh dumpsys battery set ac 1 >/dev/null; STAY=$(sh settings get global stay_on_while_plugged_in); sh settings put global stay_on_while_plugged_in 0
 sh settings put secure screensaver_enabled 1 >/dev/null; sh settings put secure screensaver_activate_on_sleep 1 >/dev/null
 [ -n "$DREAM" ] && { sh settings put secure screensaver_components "$DREAM" >/dev/null; sh settings put secure screensaver_default_component "$DREAM" >/dev/null; }
 dreaming(){ sh dumpsys power | grep -m1 -o 'mWakefulness=[A-Za-z]*'; }
@@ -90,7 +92,7 @@ pstate(){ sh dumpsys activity processes | grep -A40 "ProcessRecord.*$PKG" | grep
 if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
 sh input keyevent DPAD_CENTER; sleep 4; shot 1c-after
 say "after a button: $(alive && echo running || echo 'not running'), in front: $(sh dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -o '[a-z.]*/[A-Za-z.]*' | head -1)"
-sh dumpsys battery reset >/dev/null
+sh dumpsys battery reset >/dev/null; sh settings put global stay_on_while_plugged_in "${STAY:-0}" >/dev/null; sh input keyevent WAKEUP
 sh am start -n $PKG/dev.ccrd.tv.MainActivity >/dev/null; sleep 3
 
 # 2. The settings the helper setup applies (cloud/tv-helper-setup.sh tune): do the commands work on this Android?
