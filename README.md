@@ -70,6 +70,8 @@ through your home internet, and Claude can reach your home network when you ask 
 
 - **Waking it:** the computer sleeps when nobody is watching. Say **desktop on** in your session; the TV opens the
   desktop by itself. To wake it from the TV without a phone, ask Claude to "set up waking from the TV" (a 4-digit PIN).
+- **Leave it overnight.** It stays on as long as you're using it, or Claude is working on it, all night if need be.
+  When it sleeps, it wakes to the same windows, and your files are backed up to your Google Drive every 2 hours.
 - **Claude is the handyman.** It installs and fixes things when you ask in your session. It isn't watching while you
   use the desktop. For a real repair, switch the chat to Opus (model menu next to the message box).
 - **Updating the TV app:** ask Claude to "update the TVs". The new version travels to every TV that's on, and
