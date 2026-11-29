@@ -36,8 +36,15 @@ public class MainActivity extends Activity implements Runnable {
         WebView.setWebContentsDebuggingEnabled(devExtra("debug"));
         // With a real keyboard connected, don't let Android pop its on-screen keyboard over the desktop every time
         // a text box gets focus. Typing still reaches the desktop through the real keyboard.
+        // With one, the page gets no input connection at all: the TV's keyboard then can't open, and can't "sync" its
+        // own empty box into the desktop's text field (that wiped what the person had typed). Real keys still reach
+        // the page as ordinary key presses.
         web = new WebView(this) {
             @Override public boolean onCheckIsTextEditor() { return !hasRealKeyboard(); }
+            @Override public android.view.inputmethod.InputConnection onCreateInputConnection(
+                    android.view.inputmethod.EditorInfo o) {
+                return hasRealKeyboard() ? null : super.onCreateInputConnection(o);
+            }
         };
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
         web.setBackgroundColor(Color.BLACK);
@@ -1016,6 +1023,13 @@ public class MainActivity extends Activity implements Runnable {
 
     /** True when a physical keyboard (Bluetooth or USB) is connected. TV remotes don't count. */
     private boolean hasRealKeyboard() {
+        // Android's own "keyboard" setting missed some USB and 2.4 GHz keyboards (a BRAVIA with one plugged in still
+        // said "no keys"), so look at the devices themselves, the same way the TV's report to the computer does.
+        for (int id : android.view.InputDevice.getDeviceIds()) {
+            android.view.InputDevice d = android.view.InputDevice.getDevice(id);
+            if (d != null && !d.isVirtual() && d.getKeyboardType() == android.view.InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+                return true;
+        }
         android.content.res.Configuration c = getResources().getConfiguration();
         return c.keyboard == android.content.res.Configuration.KEYBOARD_QWERTY
             && c.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES;
