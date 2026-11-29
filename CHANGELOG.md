@@ -8,6 +8,8 @@ All notable changes to Claude's Computer. The format follows [Keep a Changelog](
 - TV app: stays reachable for Claude when the TV goes to its screensaver or is turned off from the app's home
   card. The small "standing by" service now runs the whole time the app does, so Android 12+ never freezes it.
 
+## [1.3.1-alpha] - 2026-11-28
+
 ### Added
 - TV app: a new banner on the Google TV home screen with the name in it, and a new app icon that fits every
   launcher's shape (round, squircle, themed). Both stay sharp on 4K TVs.
