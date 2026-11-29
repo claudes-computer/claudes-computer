@@ -5,6 +5,13 @@ All notable changes to Claude's Computer. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Fixed
+- Desktop: Google Drive backups say plainly when Google's sign-in stops working, instead of only "save FAILED".
+  rclone's shared Google sign-in is being retired during 2026; `docs/drive-client-id.md` moves you onto your own in
+  about 5 minutes (the ID and secret go in a box on the desktop).
+
+## [1.3.2-alpha] - 2026-11-28
+
+### Fixed
 - TV app: stays reachable for Claude when the TV goes to its screensaver or is turned off from the app's home
   card. The small "standing by" service now runs the whole time the app does, so Android 12+ never freezes it.
 

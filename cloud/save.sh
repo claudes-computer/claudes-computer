@@ -14,6 +14,12 @@ rclone listremotes 2>/dev/null | grep -qx "gdrive:" || { note "no Drive connecti
 [ -f $D/restored ] || { note "not saving: files not restored on this machine yet"; exit 0; }
 exec 9>/tmp/save.lock; flock -n 9 || exit 0
 rc=0
+# Why a Drive step failed, in words: Google can switch off the sign-in rclone uses (its shared one is being retired
+# during 2026), and "save FAILED" alone wouldn't say that the fix is a new sign-in rather than a retry.
+E0=$(stat -c %s /tmp/save.err 2>/dev/null || echo 0)
+why(){ tail -c +$((E0+1)) /tmp/save.err 2>/dev/null | grep -qiE 'invalid_grant|invalid_client|unauthorized_client|deleted_client|disabled_client|token (has been )?(expired|revoked)|oauth2: cannot fetch token|Error 401' \
+  && echo ": the Google Drive sign-in stopped working; Claude can sign in again (rclone config reconnect gdrive:, ideally with your own client ID: docs/drive-client-id.md)" \
+  || echo " (see /tmp/save.err)"; }
 # 1. Files and desktop settings (plain, in your Drive).
 if rclone sync "$H" gdrive:claude-desktop/home --fast-list --transfers 8 --skip-links \
   --include "/Desktop/**" --include "/Documents/**" --include "/Downloads/**" --include "/Pictures/**" \
@@ -29,7 +35,7 @@ if rclone sync "$H" gdrive:claude-desktop/home --fast-list --transfers 8 --skip-
     "$(dirname "$0")/tv-keep.sh" put rclone.conf "$C" >/dev/null 2>&1 && cp "$C" $D/.kept-rclone.conf && chmod 600 $D/.kept-rclone.conf && note "Drive sign-in kept on the TV"
   fi
 else
-  note "save FAILED (see /tmp/save.err)"; rc=1
+  note "save FAILED$(why)"; rc=1
 fi
 # 2. Chrome profile, encrypted. Only if vault: exists AND is a crypt remote (so logins never land in Drive readable).
 P=$H/.claude-desktop-chrome
@@ -57,7 +63,7 @@ else
   elif rclone sync "$S" vault:chrome --fast-list --transfers 8 2>>/tmp/save.err; then
     date '+%F %T %Z' > $D/last-vault-save; note "saved Chrome profile (encrypted)"
   else
-    note "Chrome profile save FAILED (see /tmp/save.err)"; rc=1
+    note "Chrome profile save FAILED$(why)"; rc=1
   fi
   rm -rf "$S" "$F"
 fi

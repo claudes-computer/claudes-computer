@@ -25,6 +25,8 @@ Then run `/opt/ccrd/wake-token.sh <task id>`: a box on the desktop takes the tok
 the user presses OK and picks a PIN.
 
 **"Keep my logins":** run `/opt/ccrd/vault-password.sh` (the password goes in a box on the desktop, never in chat).
+**"Use my own Drive client ID"** (Google is retiring rclone's shared one during 2026): walk the person through
+`docs/drive-client-id.md`, then run `/opt/ccrd/drive-client-id.sh` (ID and secret go in a box on the desktop).
 **"Skip the sign-in next time":** the user makes a reusable, ephemeral, pre-approved auth key at
 login.tailscale.com/admin/settings/keys and adds it as the environment variable `CCRD_TS_AUTHKEY` themselves.
 
