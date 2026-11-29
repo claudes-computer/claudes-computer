@@ -5,6 +5,7 @@ All notable changes to Claude's Computer. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Fixed
+- Claude can snap windows to halves and quarters reliably: a new helper presses XFCE's tile shortcut and checks the window landed (moving an already-tiled window used to take a second press).
 - Desktop: backups run every 2 hours on their own while the machine is awake. Before, they only ran while a TV
   was watching or Claude was busy, so a quiet night could go unsaved.
 - Desktop: Google Drive backups say plainly when Google's sign-in stops working, instead of only "save FAILED".
