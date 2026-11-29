@@ -5,6 +5,8 @@ All notable changes to Claude's Computer. The format follows [Keep a Changelog](
 ## [Unreleased]
 
 ### Fixed
+- Desktop: backups run every 2 hours on their own while the machine is awake. Before, they only ran while a TV
+  was watching or Claude was busy, so a quiet night could go unsaved.
 - Desktop: Google Drive backups say plainly when Google's sign-in stops working, instead of only "save FAILED".
   rclone's shared Google sign-in is being retired during 2026; `docs/drive-client-id.md` moves you onto your own in
   about 5 minutes (the ID and secret go in a box on the desktop).

@@ -180,6 +180,10 @@ pgrep -f "^python3 -m http.server 6083" >/dev/null \
 # Port 6085, reachable over the tailnet like the desktop itself.
 pgrep -f "talk.py serve" >/dev/null || (setsid python3 $D/talk.py serve >/tmp/talk.log 2>&1 &)
 
+# Backups on their own clock: every 2 hours while this machine is awake, whether or not anyone is watching or
+# talking to Claude (keepawake.sh only saves while the TV watches, and a Claude turn hook can miss).
+pgrep -f "ccrd-autosave" >/dev/null || (setsid bash -c 'exec -a ccrd-autosave bash -c "while sleep 7200; do /opt/ccrd/save.sh; done"' >/dev/null 2>&1 &)
+
 # HTTPS address on the tailnet (https://<name>.<tailnet>.ts.net), so any browser on your Tailscale can open the
 # desktop: phones and tablets need a secure address to play the stream. Tailnet-only, certificate from Tailscale.
 # CCRD_DERP_REGION (ccrd.conf): the relay region to use when this machine can't connect directly (sandboxes whose
