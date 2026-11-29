@@ -90,7 +90,8 @@ sleep 60
 say "still: $(dreaming)"
 # The kernel's priority for the app's process: about 200 = kept like visible work (a foreground service), 900 and
 # up = cached, which Android 12+ freezes. Works on every Android version.
-pstate(){ p=$(sh pidof $PKG | awk '{print $1}'); a=$(sh cat /proc/$p/oom_score_adj); echo "priority $a ($([ "${a:-999}" -lt 900 ] && echo kept || echo 'CACHED: frozen on Android 12+'))"; }
+pstate(){ p=$(sh pidof $PKG | awk '{print $1}'); a=$(sh cat /proc/$p/oom_score_adj 2>/dev/null)
+  case "$a" in ''|*[!0-9-]*) echo "priority unreadable on this Android";; *) echo "priority $a ($([ "$a" -lt 900 ] && echo kept || echo 'CACHED: frozen on Android 12+'))";; esac; }
 if alive; then say "app under screensaver (60 s): running, $(pstate)"; else say "app under screensaver (60 s): not running"; fi
 # The app must keep a foreground service while it is away from the screen: without one Android 12+ files it as a
 # cached app and freezes it, and a frozen app drops off the private network (Claude can't reach the TV).
