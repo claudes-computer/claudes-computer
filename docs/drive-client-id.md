@@ -15,7 +15,7 @@ desktop itself, in Chrome.
    app name anything, your email for support and contact, **Audience: External**.
 4. **Audience** page: press **Publish app** (confirm). Leave it unverified; that's fine for your own use.
    (Left in "Testing", Google ends the sign-in every 7 days and backups stop weekly.)
-5. **Clients** page: **Create client**, type **Desktop app**, any name. Keep the page with the client ID and
+5. **Clients** page: **Create client**, type **Desktop app**, any name. Press **Download JSON** (the secret is shown only once). Keep the page with the client ID and
    secret open.
 
 ## Give it to the desktop
