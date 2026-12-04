@@ -20,10 +20,11 @@ class ComputerPicker {
     boolean showing() { return picker != null; }
     int count() { return computers; }
 
-    /** "ccrd" is Claude's; "ccrd-codex" is ChatGPT's, "ccrd-muse" Muse's; "ccrd-work" is "Work". */
+    /** "ccrd" is Claude's; "ccrd-codex" is ChatGPT's, "ccrd-muse" Muse's, "ccrd-obvious" Obvious's; "ccrd-work" is "Work". */
     static String label(String h) {
         if ("ccrd".equals(h)) return "Claude";
         if ("ccrd-codex".equals(h)) return "ChatGPT";
+        if ("ccrd-obvious".equals(h)) return "Obvious";
         String n = h.startsWith("ccrd-") ? h.substring(5) : h;
         n = n.replace('-', ' ');
         return n.isEmpty() ? h : Character.toUpperCase(n.charAt(0)) + n.substring(1);
@@ -111,11 +112,12 @@ class ComputerPicker {
     }
 
     /** Each desktop's own colors, from its wallpaper: Claude's coral on dark, ChatGPT's white on black, Muse's
-     *  lavender with dark text; others plain. {background, text}. */
+     *  lavender with dark text, Obvious's deep green with mint; others plain. {background, text, accent}. */
     static int[] colors(String h) {
         if ("ccrd".equals(h)) return new int[] { 0xFF262626, 0xFFF2F2F2, 0xFFD97757 };
         if ("ccrd-codex".equals(h)) return new int[] { 0xFF0B0C0C, 0xFFFFFFFF, 0xFFFFFFFF };
         if ("ccrd-muse".equals(h)) return new int[] { 0xFFCDD0FD, 0xFF14141F, 0xFF14141F };
+        if ("ccrd-obvious".equals(h)) return new int[] { 0xFF0A3A27, 0xFFD9F7E3, 0xFF7FE0A6 };
         return new int[] { 0xFF303030, 0xFFF2F2F2, 0xFFD97757 };
     }
 
