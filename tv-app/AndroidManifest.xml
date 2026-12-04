@@ -42,6 +42,14 @@
                 <data android:scheme="claudescomputer" android:host="open"/>
             </intent-filter>
         </activity>
+        <!-- A second home-screen tile that opens Obvious's computer directly (MainActivity.launchedFor). -->
+        <activity-alias android:name="dev.ccrd.tv.Obvious" android:targetActivity="dev.ccrd.tv.MainActivity"
+            android:exported="true" android:label="Obvious Computer" android:banner="@drawable/banner_obvious">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
         <service android:name="dev.ccrd.tv.KeepPlaying" android:exported="false"
             android:foregroundServiceType="mediaPlayback"/>
     </application>

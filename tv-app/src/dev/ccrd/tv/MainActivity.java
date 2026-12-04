@@ -103,6 +103,8 @@ public class MainActivity extends Activity implements Runnable {
         claudePanel = new ClaudePanel(this, root);
         setContentView(root);
         host = MANY_COMPUTERS ? getSharedPreferences("desktop", 0).getString("host", "ccrd") : "ccrd";
+        String forced = launchedFor(getIntent());   // a home-screen tile for one computer (activity-alias, e.g. Obvious)
+        if (forced != null) { host = forced; getSharedPreferences("desktop", 0).edit().putString("host", host).apply(); }
         Ccrdnet.setDesktop(host);
         wake = new Wake(this, web, handler, host);
         hideBars();
@@ -146,7 +148,20 @@ public class MainActivity extends Activity implements Runnable {
         handler.removeCallbacks(claudePoll);
     }
     private boolean resumed = false;
-    @Override protected void onNewIntent(android.content.Intent i) { super.onNewIntent(i); setIntent(i); }
+    @Override protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i); setIntent(i);
+        String forced = launchedFor(i);
+        if (forced != null && !forced.equals(host)) switchTo(forced);
+    }
+
+    /** Home-screen tiles for one computer: an activity-alias whose name ends in that computer's name
+     *  (dev.ccrd.tv.Obvious opens ccrd-obvious). null for the main tile. */
+    static String launchedFor(android.content.Intent i) {
+        if (i == null || i.getComponent() == null) return null;
+        String c = i.getComponent().getClassName();
+        if (c.endsWith(".Obvious")) return "ccrd-obvious";
+        return null;
+    }
     boolean inFront() { return resumed; }
 
     // ---- "Off" that keeps the TV awake (TvInfo helper action "blank") -------------------------------------
