@@ -77,7 +77,8 @@ says "test build" when it is one): Android refuses it, and the only fix is unins
 TVs, send them the published release (`releases/latest/download/claudes-computer.apk`).
 
 
-**Facts:** the desktop runs as user `desk`, not root. Never print secrets. Tailscale state is `/opt/ccrd/ts.state`.
+**Facts:** the garage TV is mounted vertically: put `CCRD_SCREEN=1080x1920` in `/opt/ccrd/ccrd.conf` before "desktop on"
+(already running? restart Xvfb and selkies, then run desktop-on.sh again). The desktop runs as user `desk`, not root. Never print secrets. Tailscale state is `/opt/ccrd/ts.state`.
 Home network traffic goes through Tailscale's SOCKS port 127.0.0.1:1055 (unset no_proxy for 192.168.x and 100.x).
 Settings: `/opt/ccrd/ccrd.conf` (`CCRD_PRINTER`, `CCRD_TZ`, `CCRD_HOME_BOX`: an optional always-on home computer,
 reached with `/opt/ccrd/tailscale --socket=/opt/ccrd/ts.sock ssh $CCRD_HOME_BOX`). The TV app reads
